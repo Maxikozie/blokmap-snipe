@@ -4,7 +4,7 @@ A small Windows app that books your [Blokmap](https://blokmap.com) study seat fo
 
 ## Download
 
-Get **`Blokmap Reserveren.exe`** from the [latest release](../../releases/latest). There's nothing to install. Windows SmartScreen may warn you because the exe isn't signed: click *More info → Run anyway*.
+Get **`Blokmap.Reserveren.exe`** from the [latest release](../../releases/latest). There's nothing to install. Windows SmartScreen may warn you because the exe isn't signed: click *More info → Run anyway*.
 
 ## How it works
 
