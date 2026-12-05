@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" font-family="Segoe UI, Inter, system-ui, -apple-system, sans-serif">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1d1817"/>
+      <stop offset="1" stop-color="#120f0e"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#d06c6d" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#d06c6d" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="1280" height="420" rx="18" fill="url(#sky)"/>
+
+  <!-- stars -->
+  <g fill="#f2ece9" opacity="0.5">
+    <circle cx="520" cy="60" r="1.5"/><circle cx="610" cy="110" r="1"/><circle cx="700" cy="45" r="1.5"/>
+    <circle cx="790" cy="95" r="1"/><circle cx="880" cy="60" r="1.5"/><circle cx="960" cy="120" r="1"/>
+    <circle cx="1040" cy="40" r="1"/><circle cx="1230" cy="70" r="1.5"/><circle cx="660" cy="170" r="1"/>
+  </g>
+  <circle cx="1000" cy="78" r="26" fill="#f2ece9" opacity="0.08"/>
+  <circle cx="1000" cy="78" r="18" fill="#f2ece9" opacity="0.12"/>
+
+  <!-- title -->
+  <text x="64" y="150" font-size="68" font-weight="800" fill="#f2ece9" letter-spacing="-1">blokmap-<tspan fill="#d06c6d">snipe</tspan></text>
+  <text x="66" y="196" font-size="23" fill="#a99f9a">Grabs your Blokmap study seat</text>
+  <text x="66" y="226" font-size="23" fill="#a99f9a">the moment booking opens.</text>
+  <g font-size="15" font-weight="600">
+    <rect x="66" y="252" width="62" height="28" rx="14" fill="#3a2424"/>
+    <text x="97" y="271" text-anchor="middle" fill="#e08283">v1.2</text>
+    <rect x="138" y="252" width="96" height="28" rx="14" fill="#211d1b" stroke="#352f2c"/>
+    <text x="186" y="271" text-anchor="middle" fill="#f2ece9">Windows</text>
+  </g>
+
+  <!-- rooftop -->
+  <rect x="540" y="332" width="490" height="88" fill="#211d1b"/>
+  <rect x="530" y="326" width="510" height="10" rx="3" fill="#352f2c"/>
+
+  <!-- tracer -->
+  <line x1="1034" y1="303" x2="1150" y2="236" stroke="#d06c6d" stroke-width="2" stroke-dasharray="6 7" opacity="0.8"/>
+
+  <!-- target: desk + chair in crosshair -->
+  <circle cx="1155" cy="232" r="95" fill="url(#glow)"/>
+  <g stroke="#f2ece9" stroke-width="4" stroke-linecap="round" fill="none">
+    <line x1="1132" y1="246" x2="1192" y2="246"/>
+    <line x1="1138" y1="246" x2="1138" y2="276"/>
+    <line x1="1186" y1="246" x2="1186" y2="276"/>
+    <path d="M1176 246 L1176 226 L1166 218"/>
+    <path d="M1116 224 L1116 256 L1132 256"/>
+    <line x1="1116" y1="256" x2="1116" y2="276"/>
+    <line x1="1130" y1="256" x2="1130" y2="276"/>
+  </g>
+  <path d="M1158 215 l14 -6 l6 10 l-14 6 z" fill="#e2b33e"/>
+  <rect x="1145" y="236" width="20" height="10" rx="2" fill="#5cc08b"/>
+  <g stroke="#d06c6d" stroke-width="3" fill="none">
+    <circle cx="1155" cy="244" r="58"/>
+    <line x1="1155" y1="174" x2="1155" y2="204"/>
+    <line x1="1155" y1="284" x2="1155" y2="314"/>
+    <line x1="1085" y1="244" x2="1115" y2="244"/>
+    <line x1="1195" y1="244" x2="1225" y2="244"/>
+  </g>
+  <text x="1155" y="346" text-anchor="middle" font-size="15" font-weight="700" fill="#e08283" letter-spacing="2">08:45:00</text>
+
+  <!-- rifle -->
+  <g fill="#a99f9a">
+    <path d="M786 300 L852 299 L852 312 L792 318 Z"/>
+    <rect x="850" y="298" width="92" height="12" rx="3"/>
+    <rect x="1026" y="300" width="10" height="8" rx="2"/>
+  </g>
+  <line x1="940" y1="304" x2="1030" y2="304" stroke="#a99f9a" stroke-width="5" stroke-linecap="round"/>
+  <rect x="884" y="283" width="54" height="11" rx="5" fill="#f2ece9"/>
+  <rect x="880" y="281" width="8" height="15" rx="2" fill="#d06c6d"/>
+  <rect x="934" y="281" width="8" height="15" rx="2" fill="#d06c6d"/>
+  <line x1="898" y1="294" x2="898" y2="298" stroke="#f2ece9" stroke-width="3"/>
+  <line x1="924" y1="294" x2="924" y2="298" stroke="#f2ece9" stroke-width="3"/>
+  <line x1="872" y1="310" x2="868" y2="320" stroke="#a99f9a" stroke-width="4" stroke-linecap="round"/>
+  <g stroke="#a99f9a" stroke-width="3.5" stroke-linecap="round">
+    <line x1="984" y1="306" x2="972" y2="326"/>
+    <line x1="984" y1="306" x2="996" y2="326"/>
+  </g>
+
+  <!-- stickman (prone) -->
+  <g stroke="#f2ece9" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <circle cx="836" cy="281" r="15"/>
+    <line x1="822" y1="294" x2="716" y2="318"/>
+    <path d="M716 318 L664 316 L614 324"/>
+    <path d="M716 318 L668 326 L620 316"/>
+    <path d="M812 298 L828 323 L862 312"/>
+    <path d="M814 300 L884 324 L928 311"/>
+  </g>
+  <!-- cap -->
+  <path d="M820 279 A16 16 0 0 1 852 279 L864 281 L820 281 Z" fill="#d06c6d"/>
+</svg>

@@ -1,0 +1,600 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blokmap Reserveren</title>
+<link rel="icon" href="/icon.png">
+<style>
+:root{
+  --bg:#f6f3f1; --surface:#ffffff; --surface2:#faf8f7; --line:#e8e2de; --text:#1f1a18; --muted:#6f6560;
+  --accent:#a84b4c; --accent-2:#8e3c3d; --accent-soft:#f6e9e8; --ok:#2f7d55; --ok-soft:#e5f3eb; --warn:#9a6b00; --warn-soft:#fbf1d9;
+  --bad:#b3261e; --bad-soft:#fbe6e4; --info:#2f5f9a; --info-soft:#e6eef8; --shadow:0 1px 2px rgba(40,20,10,.06),0 8px 24px rgba(40,20,10,.06);
+  --r:14px;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#161312; --surface:#211d1b; --surface2:#1b1817; --line:#352f2c; --text:#f2ece9; --muted:#a99f9a;
+  --accent:#d06c6d; --accent-2:#e08283; --accent-soft:#3a2424; --ok:#5cc08b; --ok-soft:#1d3327; --warn:#e2b33e; --warn-soft:#382d14;
+  --bad:#ef7a72; --bad-soft:#3d1f1d; --info:#7fb0ef; --info-soft:#1c2a3c; --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.25);
+}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+a{color:var(--accent)}
+.top{display:flex;align-items:center;gap:12px;padding:14px 24px;border-bottom:1px solid var(--line);background:var(--surface);position:sticky;top:0;z-index:5}
+.logo{width:34px;height:34px;border-radius:9px;background:var(--accent);display:grid;place-items:center;color:#fff;flex:none}
+.brand{font-weight:650;font-size:16px;letter-spacing:-.01em}
+.brand small{display:block;font-weight:400;color:var(--muted);font-size:12px;margin-top:-2px}
+.spacer{flex:1}
+.chip{display:inline-flex;align-items:center;gap:8px;padding:6px 10px 6px 6px;border-radius:999px;background:var(--surface2);border:1px solid var(--line);font-size:13px}
+.avatar{width:24px;height:24px;border-radius:50%;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;font-weight:700;font-size:12px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--line);background:var(--surface);padding:9px 16px;border-radius:10px;cursor:pointer;font-weight:550;transition:background .15s,border-color .15s,transform .05s}
+.btn:hover{background:var(--surface2)}
+.btn:active{transform:translateY(1px)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{background:var(--accent-2);border-color:var(--accent-2)}
+.btn.big{padding:13px 22px;font-size:16px;border-radius:12px}
+.btn.ghost{border-color:transparent;background:transparent}
+.btn.ghost:hover{background:var(--surface2)}
+.btn.danger{color:var(--bad)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.wrap{max-width:820px;margin:0 auto;padding:24px 20px 60px}
+.stepper{display:flex;gap:6px;margin:4px 0 20px}
+.step{flex:1;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;color:var(--muted);font-size:13px;font-weight:550;background:transparent}
+.step .n{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;border:1.5px solid var(--line);font-size:12px;flex:none;background:var(--surface)}
+.step.active{background:var(--surface);color:var(--text);box-shadow:var(--shadow)}
+.step.active .n{border-color:var(--accent);background:var(--accent);color:#fff}
+.step.done{color:var(--text)}
+.step.done .n{border-color:var(--ok);background:var(--ok);color:#fff}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:26px}
+.card + .card{margin-top:16px}
+h1{font-size:24px;line-height:1.25;margin:0 0 6px;letter-spacing:-.02em}
+h2{font-size:17px;margin:0 0 10px}
+p.lead{color:var(--muted);margin:0 0 20px}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.between{justify-content:space-between}
+.actions{display:flex;gap:10px;justify-content:space-between;align-items:center;margin-top:24px;flex-wrap:wrap}
+.note{display:flex;gap:10px;padding:12px 14px;border-radius:12px;font-size:14px;margin-top:14px;line-height:1.45}
+.note svg{flex:none;margin-top:2px}
+.note.warn{background:var(--warn-soft);color:var(--text)} .note.warn svg{color:var(--warn)}
+.note.info{background:var(--info-soft)} .note.info svg{color:var(--info)}
+.note.bad{background:var(--bad-soft)} .note.bad svg{color:var(--bad)}
+.note.ok{background:var(--ok-soft)} .note.ok svg{color:var(--ok)}
+select{width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:var(--surface2)}
+label.field{display:block;font-weight:600;font-size:13px;margin:0 0 6px}
+.days{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:16px}
+.day{border:1.5px solid var(--line);border-radius:12px;padding:12px;cursor:pointer;background:var(--surface2);text-align:left;transition:border-color .15s,background .15s}
+.day:hover{border-color:var(--accent)}
+.day.sel{border-color:var(--accent);background:var(--accent-soft)}
+.day.dim{opacity:.45}
+.resday{font-weight:650;font-size:13px;color:var(--muted);margin:10px 2px 0}
+.resday::first-letter{text-transform:uppercase}
+.resday:first-child{margin-top:0}
+.day .wd{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:650}
+.day .dt{font-size:20px;font-weight:700;letter-spacing:-.02em;margin:2px 0}
+.day .op{font-size:12px;color:var(--muted)}
+.slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-top:14px}
+.slot{border:1.5px solid var(--line);border-radius:10px;padding:10px;cursor:pointer;background:var(--surface2);font-weight:600;font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:8px;user-select:none}
+.slot .box{width:18px;height:18px;border-radius:5px;border:1.5px solid var(--line);display:grid;place-items:center;flex:none;background:var(--surface);color:transparent;font-size:12px}
+.slot.sel{border-color:var(--accent);background:var(--accent-soft)}
+.slot.sel .box{background:var(--accent);border-color:var(--accent);color:#fff}
+.quick{display:flex;gap:6px;flex-wrap:wrap}
+.quick .btn{padding:6px 12px;font-size:13px;border-radius:999px}
+.friends{display:grid;gap:8px;margin-top:10px}
+.friend{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;cursor:pointer;background:var(--surface2)}
+.friend.sel{border-color:var(--accent);background:var(--accent-soft)}
+.summary{display:grid;grid-template-columns:120px 1fr;gap:8px 16px;padding:16px;border-radius:12px;background:var(--surface2);border:1px solid var(--line)}
+.summary dt{color:var(--muted);font-size:13px} .summary dd{margin:0;font-weight:600}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:18px}
+.mode{border:1.5px solid var(--line);border-radius:12px;padding:14px 16px;cursor:pointer;background:var(--surface2);text-align:left}
+.mode.sel{border-color:var(--accent);background:var(--accent-soft)}
+.mode b{display:block;margin-bottom:4px}
+.mode span{font-size:13px;color:var(--muted)}
+.mode span.tag{color:#fff;font-size:11px}
+.tag{display:inline-block;font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;background:var(--accent);color:#fff;margin-left:6px;vertical-align:1px}
+.hero{text-align:center;padding:30px 20px 24px}
+.hero .lbl{color:var(--muted);font-weight:600;font-size:13px;text-transform:uppercase;letter-spacing:.08em}
+.count{font-size:64px;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1.1;margin:8px 0}
+.hero .when{color:var(--muted)}
+.timeline{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:2px}
+.timeline li{display:flex;gap:14px;align-items:flex-start;padding:10px 4px;position:relative}
+.timeline .dot{width:26px;height:26px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;flex:none;background:var(--surface);font-size:12px;color:var(--muted);z-index:1}
+.timeline li:not(:last-child)::after{content:"";position:absolute;left:16px;top:38px;bottom:-6px;width:2px;background:var(--line)}
+.timeline li.done .dot{background:var(--ok);border-color:var(--ok);color:#fff}
+.timeline li.done::after{background:var(--ok)}
+.timeline li.now .dot{border-color:var(--accent);color:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+.timeline li.now b{color:var(--accent)}
+.timeline b{display:block;font-size:14.5px}
+.timeline span{font-size:13px;color:var(--muted)}
+.results{display:grid;gap:6px;margin-top:10px}
+.res{display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:10px;background:var(--surface2);border:1px solid var(--line);font-variant-numeric:tabular-nums}
+.res .t{font-weight:650;width:110px}
+.badge{font-size:12px;font-weight:650;padding:3px 9px;border-radius:999px;background:var(--line);color:var(--muted)}
+.badge.ok{background:var(--ok-soft);color:var(--ok)} .badge.bad{background:var(--bad-soft);color:var(--bad)} .badge.info{background:var(--info-soft);color:var(--info)}
+.logbox{max-height:220px;overflow:auto;background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:12px/1.55 ui-monospace,"Cascadia Mono",Consolas,monospace;color:var(--muted);margin-top:10px;white-space:pre-wrap}
+.logbox .error{color:var(--bad)} .logbox .warn{color:var(--warn)}
+details{border:1px solid var(--line);border-radius:12px;background:var(--surface2);margin-top:18px}
+details summary{cursor:pointer;padding:13px 16px;font-weight:600;list-style:none;display:flex;align-items:center;gap:10px}
+details summary::-webkit-details-marker{display:none}
+details summary::after{content:"";margin-left:auto;width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);transition:transform .15s}
+details[open] summary::after{transform:rotate(-135deg)}
+details .inner{padding:0 18px 18px}
+ol.how{margin:6px 0 14px;padding-left:0;list-style:none;counter-reset:s;display:grid;gap:10px}
+ol.how li{counter-increment:s;display:flex;gap:12px;align-items:flex-start}
+ol.how li::before{content:counter(s);width:24px;height:24px;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-weight:700;font-size:12px;display:grid;place-items:center;flex:none;margin-top:1px}
+kbd{font:12px ui-monospace,Consolas,monospace;padding:1px 6px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:var(--surface)}
+textarea{width:100%;min-height:110px;border-radius:10px;border:1px solid var(--line);background:var(--surface);padding:10px 12px;font:12px/1.5 ui-monospace,Consolas,monospace;resize:vertical}
+.spinner{width:22px;height:22px;border-radius:50%;border:3px solid var(--accent-soft);border-top-color:var(--accent);animation:spin 0.9s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+.center{text-align:center}
+.loginhero{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:10px 0 4px}
+.loginhero .ico{width:64px;height:64px;border-radius:18px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;margin-bottom:6px}
+.checks{display:grid;gap:6px;margin-top:12px}
+.check{display:flex;gap:10px;align-items:center;font-size:14px}
+.modal-bg{position:fixed;inset:0;background:rgba(20,10,8,.45);display:none;align-items:flex-start;justify-content:center;padding:40px 16px;z-index:20;overflow:auto}
+.modal-bg.open{display:flex}
+.modal{background:var(--surface);border-radius:16px;max-width:720px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,.3);padding:26px 28px}
+.faq details{background:var(--surface)}
+.faq details .inner{color:var(--text)}
+.faq details .inner p{margin:0 0 10px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;box-shadow:var(--shadow);display:none;z-index:30;max-width:90vw}
+.hide{display:none!important}
+@media (max-width:640px){.modes{grid-template-columns:1fr}.step span.l{display:none}.count{font-size:46px}.summary{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="logo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V5a2 2 0 0 1 2-2h12v15H6a2 2 0 0 0-2 2z"/><path d="M8 7h6"/><path d="m9 12 2 2 4-4"/></svg></div>
+  <div class="brand">Blokmap Reserveren<small>Automatisch je studieplek vastleggen</small></div>
+  <div class="spacer"></div>
+  <div id="userchip" class="chip hide"><div class="avatar" id="avatar">?</div><span id="username"></span><button class="btn ghost small" style="padding:2px 8px" id="logout" title="Uitloggen">Uitloggen</button></div>
+  <button class="btn" id="faqbtn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>Hoe werkt het?</button>
+</header>
+
+<main class="wrap">
+  <nav class="stepper" id="stepper">
+    <div class="step" data-s="1"><div class="n">1</div><span class="l">Inloggen</span></div>
+    <div class="step" data-s="2"><div class="n">2</div><span class="l">Dag</span></div>
+    <div class="step" data-s="3"><div class="n">3</div><span class="l">Blokken</span></div>
+    <div class="step" data-s="4"><div class="n">4</div><span class="l">Bevestigen</span></div>
+  </nav>
+  <div id="view"><div class="card center"><div class="row" style="justify-content:center"><div class="spinner"></div><span class="muted">Even laden…</span></div></div></div>
+</main>
+
+<div class="modal-bg" id="faq">
+  <div class="modal">
+    <div class="row between"><h1 style="margin:0">Hoe werkt het?</h1><button class="btn ghost" id="faqclose" aria-label="Sluiten">✕</button></div>
+    <p class="muted" style="margin:6px 0 4px">Alles wat je moet weten, in gewone taal.</p>
+    <div class="faq" id="faqlist"></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const TOKEN = '__TOKEN__';
+const $ = (s, el = document) => el.querySelector(s);
+const api = async (path, body) => {
+  const r = await fetch(path, { method: body === undefined ? 'GET' : 'POST', headers: { 'x-token': TOKEN, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(d.error || ('HTTP ' + r.status)); e.expired = d.expired; throw e; }
+  return d;
+};
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const TZ = { timeZone: 'Europe/Brussels' };
+const fDay = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('nl-BE', { ...TZ, weekday: 'long', day: 'numeric', month: 'long' });
+const fWhen = (ms) => new Date(ms).toLocaleString('nl-BE', { ...TZ, weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+const fTime = (ms, s) => new Date(ms).toLocaleTimeString('nl-BE', { ...TZ, hour: '2-digit', minute: '2-digit', ...(s ? { second: '2-digit' } : {}) });
+const ICON = {
+  info: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>',
+  warn: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>',
+  ok: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+  x: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  key: '<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg>',
+};
+const note = (kind, html) => `<div class="note ${kind}">${ICON[kind === 'bad' ? 'x' : kind === 'ok' ? 'ok' : kind]}<div>${html}</div></div>`;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => (t.style.display = 'none'), 4000); }
+
+const fShort = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('nl-BE', { ...TZ, weekday: 'short', day: 'numeric', month: 'short' });
+const joinNl = (a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' en ' + a[a.length - 1];
+// De dag(en) van een keuze als tekst: één dag voluit, meerdere dagen kort.
+const cfgDayList = (c) => (Array.isArray(c?.days) && c.days.length ? c.days.map((d) => (typeof d === 'string' ? d : d.day)) : c?.day ? [c.day] : []);
+const fDays = (c) => { const l = cfgDayList(c); return l.length > 1 ? joinNl(l.map(fShort)) : l.length ? fDay(l[0]) : ''; };
+// De lijst "per blok", met een tussenkop per dag als er meerdere dagen zijn.
+function resList(results, none) {
+  const multi = new Set(results.map((r) => r.day).filter(Boolean)).size > 1;
+  let prev = null;
+  return `<div class="results">${results.map((r) => {
+    const [t, k] = STATE_TXT[r.state] || none;
+    const head = multi && r.day !== prev ? `<div class="resday">${esc(fDay(r.day))}</div>` : '';
+    prev = r.day;
+    return `${head}<div class="res"><span class="t">${esc(r.label)}</span><span class="badge ${k}">${t}</span><span class="muted small">${r.zone ? esc(r.zone) : ''}${r.seat ? ' · plaats ' + esc(r.seat) : ''}</span></div>`;
+  }).join('')}</div>`;
+}
+const S = { me: null, step: 1, loc: 70, locations: [], days: [], day: null, daySel: new Set(), slots: new Set(), friends: [], friendSel: new Set(), mode: 'auto', plan: null, state: null, timer: null };
+
+function setStepper(n) {
+  $('#stepper').classList.toggle('hide', n === 0);
+  document.querySelectorAll('.step').forEach((el) => {
+    const s = Number(el.dataset.s);
+    el.classList.toggle('active', s === n); el.classList.toggle('done', s < n);
+    el.querySelector('.n').innerHTML = s < n ? '✓' : s;
+  });
+}
+function setUser(me) {
+  S.me = me;
+  $('#userchip').classList.toggle('hide', !me);
+  if (me) { $('#username').textContent = me.name; $('#avatar').textContent = (me.name || '?').trim()[0].toUpperCase(); }
+}
+
+// ───── stap 1: inloggen ─────
+function viewLogin(msg) {
+  setStepper(1); stopPoll();
+  const canWin = S.state?.canWindowLogin !== false;
+  $('#view').innerHTML = `
+  <div class="card">
+    <div class="loginhero">
+      <div class="ico">${ICON.key}</div>
+      <h1>Log in met je Blokmap-account</h1>
+      <p class="lead" style="max-width:520px">Zo kan de app straks <b>namens jou</b> reserveren. Je logt in op de echte Blokmap-site, je wachtwoord komt nooit in deze app.</p>
+      ${msg ? note('bad', esc(msg)) : ''}
+      <div id="loginarea" style="margin-top:8px">
+        ${canWin ? `<button class="btn primary big" id="winlogin">Inloggen op Blokmap</button>
+        <div class="muted small" style="margin-top:10px">Er opent een gewoon Edge-venster met Blokmap. Log in zoals altijd:<br>met Google, je UGent-account (Microsoft) of e-mail.</div>` :
+        note('warn', 'Automatisch inloggen werkt niet op deze pc. Gebruik de handmatige manier hieronder, dat duurt 2 minuten.')}
+      </div>
+    </div>
+    <details id="manual" ${canWin ? '' : 'open'}>
+      <summary>Lukt het niet? Inloggen met cookies (handmatig)</summary>
+      <div class="inner">
+        ${note('info', '<b>Wat zijn cookies?</b> Als je inlogt op een website, bewaart je browser een soort digitaal toegangsbewijs: een cookie. Met dat bewijs weet Blokmap dat jij het bent. Door het hier te plakken, kan de app voor jou reserveren.')}
+        <h2 style="margin-top:18px">Zo haal je je cookies op (Chrome of Edge)</h2>
+        <ol class="how">
+          <li><div>Open <a href="#" data-open="https://blokmap.com">blokmap.com</a> in je gewone browser en <b>log in</b>.</div></li>
+          <li><div>Installeer de gratis extensie <b>Cookie-Editor</b>: <a href="#" data-open="https://chromewebstore.google.com/detail/cookie-editor/hlkenndednhfkekhgcdicdfddnkalmdm">voor Chrome</a> · <a href="#" data-open="https://microsoftedge.microsoft.com/addons/detail/cookieeditor/neaplmfkghagebokkhpjpoebhdledlfi">voor Edge</a>. Klik op "Toevoegen".</div></li>
+          <li><div>Ga terug naar het tabblad van blokmap.com. Klik rechtsboven op het <b>puzzelstukje</b> 🧩 en dan op <b>Cookie-Editor</b>.</div></li>
+          <li><div>Klik onderaan op <b>Export</b> en kies <b>JSON</b>. Je cookies staan nu op je klembord (je ziet "Copied").</div></li>
+          <li><div>Klik in het vak hieronder, druk op <kbd>Ctrl</kbd> + <kbd>V</kbd> en klik op <b>Inloggen met cookies</b>.</div></li>
+        </ol>
+        <textarea id="cookietext" placeholder='Plak hier je cookies, bv. [{"name":"blokmap_access_token","value":"eyJ…"}, …]'></textarea>
+        <div class="row" style="margin-top:10px"><button class="btn primary" id="cookielogin">Inloggen met cookies</button><span id="cookiemsg" class="small"></span></div>
+        ${note('warn', '<b>Belangrijk:</b> sluit daarna blokmap.com in je browser en open het niet meer tot je reservatie klaar is. Anders kan Blokmap je sessie ongeldig maken. Deel je cookies met niemand: wie ze heeft, is jou op Blokmap.')}
+        <details style="background:var(--surface)"><summary>Geen extensie willen installeren?</summary><div class="inner small">
+          <ol class="how">
+            <li><div>Open blokmap.com, log in en druk op <kbd>F12</kbd>.</div></li>
+            <li><div>Kies bovenaan <b>Application</b> (of <b>Toepassing</b>, eventueel via <b>»</b>), links <b>Cookies</b> → <b>https://blokmap.com</b>.</div></li>
+            <li><div>Kopieer de waarde (kolom <i>Value</i>) van <code>blokmap_access_token</code> en van <code>blokmap_refresh_token</code>.</div></li>
+            <li><div>Plak ze zo in het vak: <code>blokmap_access_token=WAARDE1; blokmap_refresh_token=WAARDE2</code></div></li>
+          </ol></div></details>
+      </div>
+    </details>
+  </div>`;
+  const wl = $('#winlogin');
+  if (wl) wl.onclick = startWindowLogin;
+  $('#cookielogin').onclick = async () => {
+    const m = $('#cookiemsg'); m.textContent = 'Controleren…'; m.style.color = '';
+    try {
+      const r = await api('/api/login/manual', { text: $('#cookietext').value });
+      if (!r.ok) { m.textContent = r.error; m.style.color = 'var(--bad)'; return; }
+      setUser(r.me); toast(`Ingelogd als ${r.me.name}`); afterLogin();
+    } catch (e) { m.textContent = e.message; m.style.color = 'var(--bad)'; }
+  };
+  bindOpenLinks();
+}
+async function startWindowLogin() {
+  try { await api('/api/login/window', {}); } catch (e) { return viewLogin(e.message); }
+  const area = $('#loginarea');
+  const waitingHtml = `<div style="text-align:left;max-width:460px;margin:0 auto">
+      <div class="row" style="gap:12px;margin-bottom:10px"><div class="spinner"></div><b>Log in in het Edge-venster dat net opende</b></div>
+      <ol class="how small">
+        <li><div>Log in op Blokmap zoals altijd (Google, UGent/Microsoft of e-mail). Zie je het venster niet? Kijk in je taakbalk.</div></li>
+        <li><div>Zie je je Blokmap-overzicht? Klik dan hieronder op <b>Ik ben ingelogd</b>. Het Edge-venster gaat dan vanzelf dicht. Zelf sluiten mag ook.</div></li>
+      </ol></div>
+    <div class="row" style="margin-top:14px;justify-content:center;gap:10px"><button class="btn primary" id="logindone">Ik ben ingelogd</button><button class="btn ghost" id="cancellogin">Annuleren</button><button class="btn ghost" id="reopenlogin">Venster opnieuw openen</button></div>`;
+  const busy = (t) => { area.innerHTML = `<div class="row" style="justify-content:center;gap:12px"><div class="spinner"></div><b>${t}</b></div>`; };
+  busy('Edge-venster openen…');
+  let shown = '';
+  const poll = setInterval(async () => {
+    let st; try { st = await api('/api/state'); } catch { return; }
+    const L = st.login;
+    if (L.status === 'ok' && st.me) { clearInterval(poll); setUser(st.me); toast(`Ingelogd als ${st.me.name}`); afterLogin(); return; }
+    if (L.active) {
+      if (L.status === 'waiting' && shown !== 'waiting') {
+        shown = 'waiting'; area.innerHTML = waitingHtml;
+        $('#logindone').onclick = () => { busy('Je login overnemen…'); shown = 'reading'; api('/api/login/done', {}).catch(() => {}); };
+        $('#cancellogin').onclick = async () => { clearInterval(poll); await api('/api/login/cancel', {}).catch(() => {}); viewLogin(); };
+        $('#reopenlogin').onclick = () => api('/api/login/window', {}).catch(() => {});
+      } else if (L.status === 'reading' && shown !== 'reading') { shown = 'reading'; busy('Je login overnemen…'); }
+      return;
+    }
+    clearInterval(poll);
+    if (L.status === 'cancelled') return viewLogin();
+    viewLogin(L.status === 'nocookies' ? 'Je was nog niet ingelogd op Blokmap toen het Edge-venster dichtging. Probeer opnieuw en klik pas op "Ik ben ingelogd" als je je Blokmap-overzicht ziet.' : (L.error || 'Inloggen mislukt. Probeer opnieuw.'));
+  }, 700);
+}
+function bindOpenLinks() {
+  document.querySelectorAll('[data-open]').forEach((a) => a.onclick = (e) => { e.preventDefault(); api('/api/open', { url: a.dataset.open }).catch(() => window.open(a.dataset.open)); });
+}
+
+// ───── stap 2: dag ─────
+async function viewDay() {
+  setStepper(2); stopPoll();
+  $('#view').innerHTML = `<div class="card"><h1>Voor welke dag wil je reserveren?</h1>
+    <p class="lead">Je ziet enkel dagen waarvan de reservatie <b>nog moet openen</b>. Dagen die al open zijn (zoals vandaag of dit weekend) staan er bewust niet tussen.<br>Je mag <b>meerdere dagen</b> aanklikken als ze op hetzelfde moment openen (bv. maandag, dinsdag en woensdag).</p>
+    <label class="field">Locatie</label><select id="loc"><option>Laden…</option></select>
+    <div id="days"><div class="row" style="margin-top:18px"><div class="spinner"></div><span class="muted">Dagen laden…</span></div></div>
+    <div class="actions"><span class="muted small" id="daycount"></span><button class="btn primary" id="next2" disabled>Volgende</button></div></div>`;
+  if (!S.locations.length) { try { S.locations = (await api('/api/locations')).locations; } catch { S.locations = [{ id: 70, name: 'Universiteitsbibliotheek Boekentoren' }]; } }
+  const sel = $('#loc');
+  sel.innerHTML = S.locations.map((l) => `<option value="${l.id}" ${l.id === S.loc ? 'selected' : ''}>${esc(l.name)}${l.city ? ' — ' + esc(l.city) : ''}</option>`).join('');
+  sel.onchange = () => { S.loc = Number(sel.value); S.day = null; S.daySel.clear(); S.slots.clear(); loadDays(); };
+  $('#next2').onclick = () => { S.step = 3; viewSlots(); };
+  loadDays();
+}
+async function loadDays() {
+  const box = $('#days');
+  box.innerHTML = `<div class="row" style="margin-top:18px"><div class="spinner"></div><span class="muted">Dagen laden…</span></div>`;
+  try { S.days = (await api('/api/days?loc=' + S.loc)).days; } catch (e) { box.innerHTML = note('bad', esc(e.message)); return; }
+  if (!S.days.length) { box.innerHTML = note('info', 'Voor deze locatie zijn er geen dagen waarvan de reservatie nog moet openen. Kies een andere locatie of probeer later opnieuw.'); return; }
+  box.innerHTML = `<div class="days">${S.days.map((d) => {
+    const dt = new Date(d.day + 'T12:00:00Z');
+    return `<button class="day" data-d="${d.day}"><div class="wd">${dt.toLocaleDateString('nl-BE', { ...TZ, weekday: 'long' })}</div><div class="dt">${dt.toLocaleDateString('nl-BE', { ...TZ, day: 'numeric', month: 'short' })}</div><div class="op">opent ${new Date(d.reservableFrom).toLocaleString('nl-BE', { ...TZ, weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}</div></button>`;
+  }).join('')}</div>`;
+  for (const x of [...S.daySel]) if (!S.days.some((d) => d.day === x)) S.daySel.delete(x); // dag ondertussen verdwenen
+  const opens = (d) => Date.parse(d.reservableFrom);
+  const paint = () => {
+    const first = S.days.find((d) => S.daySel.has(d.day));
+    // De blokken kies je op de eerste gekozen dag; verandert die, dan begint de blokkenkeuze opnieuw.
+    if ((first?.day || null) !== S.day) { S.day = first?.day || null; S.slots.clear(); }
+    box.querySelectorAll('.day').forEach((x) => {
+      const d = S.days.find((y) => y.day === x.dataset.d);
+      x.classList.toggle('sel', S.daySel.has(d.day));
+      x.classList.toggle('dim', !!first && opens(d) !== opens(first));
+    });
+    $('#next2').disabled = !S.daySel.size;
+    $('#daycount').textContent = S.daySel.size > 1 ? `${S.daySel.size} dagen gekozen` : '';
+  };
+  box.querySelectorAll('.day').forEach((b) => b.onclick = () => {
+    const d = S.days.find((y) => y.day === b.dataset.d);
+    if (S.daySel.has(d.day)) S.daySel.delete(d.day);
+    else {
+      const first = S.days.find((y) => S.daySel.has(y.day));
+      if (first && opens(first) !== opens(d)) { S.daySel.clear(); toast('Deze dag opent op een ander moment. Die plan je apart, dus je vorige keuze is vervangen.'); }
+      S.daySel.add(d.day);
+    }
+    paint();
+  });
+  paint();
+}
+const selDays = () => S.days.filter((d) => S.daySel.has(d.day));
+const slotKey = (s) => `${s.start}–${s.end}`;
+
+// ───── stap 3: blokken ─────
+async function viewSlots() {
+  setStepper(3);
+  const d = S.days.find((x) => x.day === S.day);
+  if (!d) return viewDay();
+  if (!S.slots.size) d.slots.forEach((s) => S.slots.add(s.id));
+  const sd = selDays();
+  const multi = sd.length > 1;
+  // Blokken van de eerste dag die op een andere gekozen dag niet bestaan (andere openingsuren).
+  const lacks = multi ? sd.slice(1).filter((x) => d.slots.some((s) => !x.slots.some((y) => slotKey(y) === slotKey(s)))) : [];
+  $('#view').innerHTML = `<div class="card"><h1>${multi ? `Welke blokken op die ${sd.length} dagen?` : `Welke blokken op ${esc(fDay(d.day))}?`}</h1>
+    <p class="lead">${multi ? `Je keuze geldt voor <b>elke gekozen dag</b>: ${esc(joinNl(sd.map((x) => fShort(x.day))))}. ` : ''}Elk blok is een aparte reservatie. Kies alleen de blokken waarop je echt komt.</p>
+    ${lacks.length ? note('info', `Op ${esc(joinNl(lacks.map((x) => fShort(x.day))))} zijn de openingsuren anders. Blokken die daar niet bestaan, worden voor die dag overgeslagen.`) : ''}
+    <div class="row between"><div class="quick">
+      <button class="btn" data-q="all">Hele dag</button><button class="btn" data-q="am">Voormiddag</button><button class="btn" data-q="pm">Namiddag</button><button class="btn" data-q="ev">Avond</button><button class="btn ghost" data-q="none">Wissen</button>
+    </div><span class="muted small" id="slotcount"></span></div>
+    <div class="slots">${d.slots.map((s) => `<div class="slot" data-id="${s.id}"><div class="box">✓</div>${s.start} – ${s.end}</div>`).join('')}</div>
+    ${note('warn', 'Kom je niet opdagen voor een blok, dan krijg je een <b>strike</b>. Kan je toch niet? Annuleer dan op tijd op blokmap.com.')}
+    <div id="friendbox"></div>
+    <div class="actions"><button class="btn ghost" id="back3">← Terug</button><button class="btn primary" id="next3">Volgende</button></div></div>`;
+  const paint = () => {
+    document.querySelectorAll('.slot').forEach((el) => el.classList.toggle('sel', S.slots.has(Number(el.dataset.id))));
+    $('#slotcount').textContent = `${S.slots.size} van ${d.slots.length} gekozen`;
+    $('#next3').disabled = !S.slots.size;
+  };
+  document.querySelectorAll('.slot').forEach((el) => el.onclick = () => { const id = Number(el.dataset.id); S.slots.has(id) ? S.slots.delete(id) : S.slots.add(id); paint(); });
+  const h = (s) => Number(s.start.slice(0, 2));
+  document.querySelectorAll('[data-q]').forEach((b) => b.onclick = () => {
+    const q = b.dataset.q; S.slots.clear();
+    d.slots.forEach((s) => { if (q === 'all' || (q === 'am' && h(s) < 12) || (q === 'pm' && h(s) >= 12 && h(s) < 17) || (q === 'ev' && h(s) >= 17)) S.slots.add(s.id); });
+    paint();
+  });
+  $('#back3').onclick = () => viewDay();
+  $('#next3').onclick = () => viewConfirm();
+  paint();
+  try { S.friends = (await api('/api/friends')).friends; } catch { S.friends = []; }
+  if (S.friends.length && $('#friendbox')) {
+    $('#friendbox').innerHTML = `<details ${S.friendSel.size ? 'open' : ''}><summary>Samen met vrienden reserveren? (buddies)</summary><div class="inner">
+      <p class="small muted" style="margin:0">Je reserveert dan ook voor hen, naast elkaar als het kan. Zij hoeven zelf niets te doen en moeten deze app dus <b>niet</b> ook gebruiken voor dezelfde blokken. Komen ze niet opdagen, dan krijgen zij een strike.</p>
+      <div class="friends">${S.friends.map((f) => `<div class="friend ${S.friendSel.has(f.id) ? 'sel' : ''}" data-f="${f.id}"><div class="avatar">${esc((f.name || '?')[0])}</div>${esc(f.name)}</div>`).join('')}</div></div></details>`;
+    document.querySelectorAll('.friend').forEach((el) => el.onclick = () => { const id = el.dataset.f; S.friendSel.has(id) ? S.friendSel.delete(id) : S.friendSel.add(id); el.classList.toggle('sel'); });
+  }
+}
+
+// ───── stap 4: bevestigen ─────
+async function viewConfirm() {
+  setStepper(4);
+  const d = S.days.find((x) => x.day === S.day);
+  const loc = S.locations.find((l) => l.id === S.loc);
+  const chosen = d.slots.filter((s) => S.slots.has(s.id));
+  const rf = Date.parse(chosen[0].reservableFrom);
+  const startAt = rf - 10 * 60000;
+  const fr = S.friends.filter((f) => S.friendSel.has(f.id));
+  // Per gekozen dag: hoeveel van de gekozen uren daar bestaan.
+  const keys = new Set(chosen.map(slotKey));
+  const perDay = selDays().map((x) => ({ day: x.day, n: x.day === d.day ? chosen.length : x.slots.filter((s) => keys.has(slotKey(s))).length })).filter((x) => x.n);
+  const multi = perDay.length > 1;
+  const total = perDay.reduce((n, x) => n + x.n, 0);
+  const uneven = perDay.some((x) => x.n !== chosen.length);
+  $('#view').innerHTML = `<div class="card"><h1>Klopt alles?</h1><p class="lead">Kijk je keuze na en kies hoe de app moet starten.</p>
+    <dl class="summary">
+      <dt>Locatie</dt><dd>${esc(loc?.name || S.loc)}</dd>
+      <dt>${multi ? 'Dagen' : 'Dag'}</dt><dd>${multi ? perDay.map((x) => esc(fDay(x.day)) + (uneven ? ` (${x.n} blokken)` : '')).join('<br>') : esc(fDay(perDay[0].day))}</dd>
+      <dt>Blokken</dt><dd>${chosen.map((s) => `${s.start}–${s.end}`).join(' · ')}${multi ? `<br><span class="muted small">${uneven ? '' : 'elke dag · '}samen ${total} reservaties</span>` : ''}</dd>
+      ${fr.length ? `<dt>Met</dt><dd>${fr.map((f) => esc(f.name)).join(', ')}</dd>` : ''}
+      <dt>Reserveren om</dt><dd>${esc(fWhen(rf))}</dd>
+    </dl>
+    <div class="modes">
+      <button class="mode ${S.mode === 'auto' ? 'sel' : ''}" data-m="auto"><b>Automatisch <span class="tag">aanbevolen</span></b><span>De app start zichzelf om ${fTime(startAt)} en reserveert om ${fTime(rf)}. Je mag dit venster sluiten. Laat je pc aan en aan de stroom.</span></button>
+      <button class="mode ${S.mode === 'wait' ? 'sel' : ''}" data-m="wait"><b>In dit venster wachten</b><span>Je ziet een aftelklok. Laat dit venster open tot de reservatie klaar is. De app houdt je pc wakker.</span></button>
+    </div>
+    <div id="confmsg"></div>
+    <div class="actions"><button class="btn ghost" id="back4">← Terug</button><button class="btn primary big" id="go">Reservatie plannen</button></div></div>`;
+  document.querySelectorAll('.mode').forEach((b) => b.onclick = () => { S.mode = b.dataset.m; document.querySelectorAll('.mode').forEach((x) => x.classList.toggle('sel', x === b)); $('#go').textContent = S.mode === 'auto' ? 'Reservatie plannen' : 'Start met wachten'; });
+  $('#go').textContent = S.mode === 'auto' ? 'Reservatie plannen' : 'Start met wachten';
+  $('#back4').onclick = () => viewSlots();
+  $('#go').onclick = async () => {
+    const go = $('#go'); go.disabled = true; go.innerHTML = '<div class="spinner" style="width:18px;height:18px;border-width:2px"></div> Bezig…';
+    try {
+      const c = await api('/api/config', { loc: S.loc, days: perDay.map((x) => x.day), slotIds: [...S.slots], friendIds: [...S.friendSel], friendNames: fr.map((f) => f.name) });
+      if (!c.ok) throw new Error(c.error);
+      const r = await api(S.mode === 'auto' ? '/api/schedule' : '/api/wait', {});
+      if (!r.ok) throw new Error(r.error);
+      toast(S.mode === 'auto' && r.mode === 'task' ? 'Gepland! Je mag het venster sluiten.' : 'Gestart.');
+      await refreshPlan(); viewStatus();
+    } catch (e) { $('#confmsg').innerHTML = note('bad', esc(e.message)); go.disabled = false; go.textContent = 'Opnieuw proberen'; }
+  };
+}
+
+// ───── status ─────
+const STATE_TXT = { Created: ['Gereserveerd', 'ok'], Present: ['Ingecheckt', 'ok'], Queued: ['In de wachtrij', 'info'], Pending: ['Wordt verwerkt', 'info'], Rejected: ['Niet gelukt', 'bad'], Absent: ['Afwezig', 'bad'] };
+async function refreshPlan() { try { S.plan = await api('/api/plan'); } catch { S.plan = null; } }
+function stopPoll() { clearInterval(S.timer); S.timer = null; }
+function viewStatus() {
+  setStepper(0); stopPoll();
+  $('#view').innerHTML = `<div class="card" id="statuscard"></div><div class="card"><div class="row between"><h2 style="margin:0">Wat gebeurt er?</h2><button class="btn ghost small" id="logtoggle">Details tonen</button></div><div class="logbox hide" id="logbox"></div></div>`;
+  $('#logtoggle').onclick = () => { const b = $('#logbox'); b.classList.toggle('hide'); $('#logtoggle').textContent = b.classList.contains('hide') ? 'Details tonen' : 'Details verbergen'; };
+  const tick = async () => {
+    try { S.state = await api('/api/state'); } catch { return; }
+    renderStatus();
+  };
+  tick(); S.timer = setInterval(tick, 1000);
+}
+function pad(n) { return String(n).padStart(2, '0'); }
+function renderStatus() {
+  const st = S.state, E = st.engine, P = S.plan || {};
+  const cfg = P.cfg;
+  const now = st.now;
+  const engineActive = E.running || ['done', 'error'].includes(E.phase);
+  const scheduled = !engineActive && cfg && P.task;
+  if (!engineActive && !scheduled) {
+    if (st.last && Date.now() - st.last.at < 40 * 3600e3) return renderResultOnly(st.last);
+    stopPoll(); return route();
+  }
+  const rf = E.running || engineActive ? E.rf : Date.parse(cfg.reservableFrom);
+  const drawAt = E.drawAt || (rf + (cfg?.waitingRoomSec || 0) * 1000);
+  const startAt = P.task?.next;
+  const ph = engineActive ? E.phase : 'scheduled';
+  const idx = { scheduled: 0, starting: 0, waiting: 0, preparing: 1, armed: 1, firing: 2, queued: 3, processing: 3, done: 4, error: -1, idle: -1 }[ph] ?? 0;
+  const left = Math.max(0, rf - now);
+  const H = Math.floor(left / 3600e3), M = Math.floor(left / 60e3) % 60, Sx = Math.floor(left / 1000) % 60;
+  let hero;
+  if (ph === 'done') {
+    const okN = E.results.filter((r) => ['Created', 'Present'].includes(r.state)).length;
+    const waitN = E.results.filter((r) => ['Queued', 'Pending'].includes(r.state)).length;
+    hero = `<div class="hero"><div class="lbl">Klaar</div><div class="count" style="color:${okN ? 'var(--ok)' : waitN ? 'inherit' : 'var(--bad)'}">${okN}/${E.results.length}</div><div class="when">blokken gereserveerd${waitN ? ` · ${waitN} nog in behandeling bij Blokmap` : ''}</div></div>`;
+  } else if (ph === 'error') {
+    hero = `<div class="hero"><div class="lbl">Er ging iets mis</div>${note('bad', esc(E.error || 'Onbekende fout'))}${/sessie|ingelogd|Log opnieuw/i.test(E.error || '') ? '<div style="margin-top:12px"><button class="btn primary" id="relogin">Opnieuw inloggen</button></div>' : ''}</div>`;
+  } else if (left > 0) {
+    hero = `<div class="hero"><div class="lbl">${ph === 'armed' || ph === 'preparing' ? 'Bijna! Reservatie vertrekt over' : 'Reservatie vertrekt over'}</div><div class="count">${H ? H + ':' : ''}${pad(M)}:${pad(Sx)}</div><div class="when">${esc(fWhen(rf))}</div></div>`;
+  } else if (ph === 'queued' && drawAt > now) {
+    const l2 = drawAt - now;
+    hero = `<div class="hero"><div class="lbl">In de wachtrij — loting over</div><div class="count">${pad(Math.floor(l2 / 60e3))}:${pad(Math.floor(l2 / 1000) % 60)}</div><div class="when">Blokmap verdeelt de plaatsen om ${fTime(drawAt)}</div></div>`;
+  } else {
+    hero = `<div class="hero"><div class="lbl">Bezig</div><div class="row" style="justify-content:center;margin:14px 0"><div class="spinner" style="width:34px;height:34px"></div></div><div class="when">${ph === 'firing' ? 'Reservatie wordt verstuurd…' : 'Blokmap verwerkt je reservatie…'}</div></div>`;
+  }
+  const steps = [
+    [scheduled || ph === 'waiting' || ph === 'starting' ? (startAt && scheduled ? `Gepland — app start om ${fTime(startAt)}` : 'Wachten') : 'Gestart', scheduled ? 'Je mag dit venster sluiten. Laat je pc aan en aan de stroom.' : 'De app wacht tot het juiste moment.'],
+    ['Sessie verversen', `Om ${fTime(rf - 90000, true)}: verse login en klok gelijkzetten met Blokmap`],
+    ['Reservatie versturen', `Om ${fTime(rf, true)}: de wachtzaal gaat open en je reservatie gaat de wachtrij in`],
+    ['Loting', `Om ${fTime(drawAt)} verdeelt Blokmap de plaatsen onder iedereen in de wachtrij`],
+    ['Resultaat', 'Je ziet hier per blok of het gelukt is'],
+  ];
+  const tl = `<ul class="timeline">${steps.map(([b, s], i) => `<li class="${idx > i || ph === 'done' ? 'done' : idx === i ? 'now' : ''}"><div class="dot">${idx > i || ph === 'done' ? '✓' : i + 1}</div><div><b>${esc(b)}</b><span>${esc(s)}</span></div></li>`).join('')}</ul>`;
+  const res = (E.results || []).length ? `<h2 style="margin-top:22px">Per blok</h2>${resList(E.results, ['Nog niet verstuurd', ''])}` : '';
+  const info = cfg || E.cfg ? `<div class="muted small center" style="margin-top:-6px">${esc((E.cfg || cfg).locName)} · ${esc(fDays(E.cfg || cfg))}${cfg?.slotLabels ? ' · ' + cfg.slotLabels.length + ' blok(ken)' : ''}</div>` : '';
+  const after = ph === 'done' ? note('info', 'Check je reservatie op blokmap.com. Inchecken doe je door de <b>QR-code op je tafel</b> te scannen, vanaf 5 minuten vóór tot 30 minuten na de start van je blok. Kan je niet komen? <b>Annuleer op tijd</b>, anders krijg je een strike.') : '';
+  const btns = ph === 'done' || ph === 'error' ? `<button class="btn primary" id="newres">Nieuwe reservatie</button>` : `<button class="btn danger" id="cancel">Planning annuleren</button><button class="btn" id="check">Test of alles klaar staat</button>`;
+  $('#statuscard').innerHTML = `${hero}${info}<div style="margin-top:18px">${tl}</div>${res}${after}<div id="checkres"></div><div class="actions"><span></span><div class="row">${btns}</div></div>`;
+  const c = $('#cancel'); if (c) c.onclick = async () => { if (!confirm('Planning annuleren? Er wordt dan niets gereserveerd.')) return; await api('/api/cancel', {}); S.checkHtml = null; await refreshPlan(); toast('Geannuleerd.'); route(); };
+  const ck = $('#check'); if (ck) { ck.onclick = runCheck; if (S.checking) { ck.disabled = true; ck.textContent = 'Testen…'; } }
+  const n = $('#newres'); if (n) n.onclick = async () => { await api('/api/reset', {}).catch(() => {}); S.plan = null; stopPoll(); viewDay(); };
+  const rl = $('#relogin'); if (rl) rl.onclick = () => viewLogin();
+  const lb = $('#logbox');
+  if (lb && !lb.classList.contains('hide')) { const atBottom = lb.scrollTop + lb.clientHeight >= lb.scrollHeight - 10; lb.innerHTML = st.log.map((l) => `<div class="${l.level}">${fTime(l.t, true)}  ${esc(l.msg)}</div>`).join(''); if (atBottom) lb.scrollTop = lb.scrollHeight; }
+  if (ck && S.checkHtml) $('#checkres').innerHTML = S.checkHtml;
+}
+async function runCheck() {
+  if (S.checking) return;
+  S.checking = true; clearTimeout(S.checkTimer);
+  const ck = $('#check'); ck.disabled = true; ck.textContent = 'Testen…';
+  try {
+    const r = await api('/api/check', {});
+    S.checkHtml = `<div class="checks" style="margin-top:16px">${r.checks.map((c) => `<div class="check"><span style="color:${c.ok ? 'var(--ok)' : 'var(--bad)'}">${c.ok ? ICON.ok : ICON.x}</span>${esc(c.text)}</div>`).join('')}</div>`;
+  } catch (e) { S.checkHtml = note('bad', esc(e.message)); }
+  S.checking = false;
+  S.checkTimer = setTimeout(() => { S.checkHtml = null; }, 10 * 60000);
+  const b = $('#check'); if (b) { b.disabled = false; b.textContent = 'Test of alles klaar staat'; }
+  const cr = $('#checkres'); if (cr && S.checkHtml) cr.innerHTML = S.checkHtml;
+}
+function renderResultOnly(last) {
+  setStepper(0);
+  $('#statuscard').innerHTML = `<div class="hero"><div class="lbl">Laatste reservatie</div><div class="when">${esc(last.cfg.locName)} · ${esc(fDays(last.cfg))} · afgewerkt om ${fTime(last.at)}</div></div>
+  ${last.error ? note('bad', esc(last.error)) : ''}
+  ${resList(last.results, ['Niet gelukt', 'bad'])}
+  <div class="actions"><span></span><button class="btn primary" id="newres2">Nieuwe reservatie</button></div>`;
+  $('#newres2').onclick = () => { stopPoll(); S.state.last = null; viewDay(); };
+  stopPoll();
+}
+
+// ───── router ─────
+async function afterLogin() { await refreshPlan(); route(); }
+async function route() {
+  let st; try { st = S.state = await api('/api/state'); } catch { return; }
+  const engineActive = st.engine.running || ['done', 'error'].includes(st.engine.phase);
+  if (engineActive) return viewStatus();
+  if (!S.me) {
+    let s; try { s = await api('/api/session'); } catch (e) { s = { loggedIn: false, error: e.message }; }
+    if (!s.loggedIn) return viewLogin(s.expired ? 'Je sessie is verlopen. Log opnieuw in.' : s.error);
+    setUser(s.me);
+  }
+  if (!S.plan) await refreshPlan();
+  if (S.plan?.cfg && S.plan?.task) return viewStatus();
+  return viewDay();
+}
+$('#logout').onclick = async () => {
+  await refreshPlan();
+  if (S.plan?.cfg && S.plan?.task && !confirm('Je hebt een reservatie gepland. Als je uitlogt, kan de app die NIET maken tot je opnieuw inlogt.\n\nToch uitloggen?')) return;
+  const r = await api('/api/logout', {}).catch((e) => ({ ok: false, error: e.message })); if (!r.ok) return toast(r.error); setUser(null); viewLogin(); };
+
+// ───── FAQ ─────
+const FAQ = [
+  ['Wat doet deze app precies?', `<p>Hij doet exact wat jij op blokmap.com zou doen: op het moment dat de reservaties openen, vraagt hij namens jou de gekozen blokken aan. Hij is alleen sneller en vergeet het niet.</p><p>Concreet: 90 seconden vooraf ververst hij je login en zet hij zijn klok gelijk met die van Blokmap. Op de seconde dat de wachtzaal opent, stuurt hij je aanvraag (dezelfde aanvraag als de knop "Reserveren" op de site). Daarna volgt hij je reservatie op tot je weet of het gelukt is.</p>`],
+  ['Hoe verdeelt Blokmap de plaatsen? (wachtzaal en loting)', `<p>Kwartier vóór het officiële startuur opent de <b>wachtzaal</b> (bv. 08:45 voor 09:00). Wie in die periode reserveert, komt in een <b>wachtrij</b> (status "In de wachtrij"). Op het startuur verdeelt Blokmap de plaatsen onder iedereen in die wachtrij. De site toont daar zelf een aftelklok voor de <b>loting</b>.</p><p>Na het startuur geldt: wie eerst komt, eerst maalt, voor wat er nog over is. De app stuurt je aanvraag meteen bij de opening van de wachtzaal, zodat je zeker in de wachtrij zit. Een plaats kan niemand garanderen: zijn er meer aanvragen dan plaatsen, dan beslist de loting.</p>`],
+  ['Waarom moet ik inloggen? Is dat veilig?', `<p>Om voor jou te reserveren heeft de app jouw "inlogbewijs" (cookies) nodig. Met de knop <b>Inloggen op Blokmap</b> opent een gewoon Edge-venster (met een eigen profiel, los van je gewone browser). Daarin log je in op de echte Blokmap-site, ook met Google of je UGent-account. Als je klaar bent, gaat dat venster dicht en neemt de app alleen dat bewijs over. Je wachtwoord ziet de app nooit.</p><p>Alles blijft op je eigen pc (in <code>%LOCALAPPDATA%\\BlokmapReserveren</code>) en wordt alleen naar blokmap.com gestuurd. Klik je op <b>Uitloggen</b>, dan wordt het gewist.</p>`],
+  ['Wat zijn cookies?', `<p>Een cookie is een klein bestandje dat je browser bewaart als je inlogt. Het werkt als een toegangsbadge: zolang je het hebt, weet Blokmap dat jij het bent. Daarom: deel je cookies met <b>niemand</b>.</p>`],
+  ['"Automatisch" of "In dit venster wachten"?', `<p><b>Automatisch</b>: de app maakt een Windows-taak die hem 10 minuten vóór de opening zelf start. Lukt die start niet, dan probeert Windows het nog een paar keer opnieuw, tot enkele minuten na de opening (ruim voor de loting). Je mag de app sluiten. De app houdt je pc tot dan wakker.</p><p><b>In dit venster wachten</b>: laat het venster gewoon open; je ziet een aftelklok.</p><p>In beide gevallen: <b>pc aan, aan de stroom, niet afsluiten, niet herstarten en niet afmelden</b> (vergrendelen mag wel). Een laptop met de klep dicht op batterij gaat vaak toch slapen. Sluit hem dus aan op de lader.</p>`],
+  ['Moet mijn pc aan blijven?', `<p>Ja. De app draait op jouw pc. Staat die uit of slaapt hij op het moment zelf, dan kan er niets gebeuren. Tip: laat hem 's nachts aan de lader liggen en zet de klep open of zorg dat je laptop niet slaapt met de klep dicht.</p>`],
+  ['Kan ik meerdere dagen tegelijk plannen?', `<p>Ja, als hun reservatie op <b>hetzelfde moment</b> opent (dat staat onder elke dag, bv. "opent zo 08:45"). Klik in stap 2 alle dagen aan die je wil. Je kiest daarna één keer je blokken; die gelden voor elke gekozen dag. De app stuurt per dag een aparte aanvraag: lukt de ene dag niet, dan gaan de andere gewoon door.</p><p>Dagen die op een ander moment openen, plan je later apart: de app onthoudt één planning tegelijk.</p>`],
+  ['Kies ik zelf mijn tafel?', `<p>Nee. Blokmap wijst zelf je tafel en plaats toe. Na de verdeling zie je hier (en op blokmap.com) waar je zit.</p>`],
+  ['Kan ik samen met vrienden reserveren?', `<p>Ja, als jullie op Blokmap <b>bevriend</b> zijn (buddies). In stap 3 vink je ze aan. Jij reserveert dan voor de hele groep. Je vrienden moeten deze app dan niet ook gebruiken voor dezelfde blokken, anders krijg je dubbele aanvragen.</p><p>Lukt het niet met de groep (bv. groep te groot of een vriend heeft al een plaats), dan probeert de app het automatisch voor jou alleen.</p>`],
+  ['Wat als ik niet kom opdagen?', `<p>Dan krijg je een <b>strike</b>, per blok. Daarom reserveert de app alleen dagen die jij kiest en waarvan de reservatie nog moet openen. Kan je toch niet? Annuleer op blokmap.com bij "Mijn reservaties".</p>`],
+  ['Hoe check ik in?', `<p>In de bib scan je de <b>QR-code op je tafel</b> met je gsm (blokmap.com, ingelogd). Dat kan vanaf 5 minuten vóór tot 30 minuten na de start van je blok. Check je niet in, dan telt dat als niet komen opdagen.</p>`],
+  ['Waarom zie ik vandaag of dit weekend niet?', `<p>Dat is een veiligheid. Je kan alleen dagen kiezen waarvan de reservatie nog moet openen. Zo kan de app nooit per ongeluk een dag reserveren die al open is.</p>`],
+  ['Windows zegt "Windows heeft uw pc beveiligd"', `<p>Dat komt omdat de app niet "ondertekend" is (dat kost geld). Klik op <b>Meer informatie</b> → <b>Toch uitvoeren</b>. Doe dit alleen als je de app van iemand kreeg die je vertrouwt.</p>`],
+  ['Het is misgegaan. Wat nu?', `<p>Open blokmap.com en reserveer meteen zelf; na de loting kan je vaak nog vrije plaatsen nemen. Bij "Wat gebeurt er? → Details tonen" zie je wat de app deed. Het volledige logboek staat in <code>%LOCALAPPDATA%\\BlokmapReserveren\\log.txt</code>.</p>`],
+  ['Werkt dit voor andere bibliotheken?', `<p>Ja, voor elke Blokmap-locatie met reservaties: kies ze in stap 2.</p>`],
+];
+$('#faqlist').innerHTML = FAQ.map(([q, a], i) => `<details ${i === 0 ? 'open' : ''}><summary>${esc(q)}</summary><div class="inner">${a}</div></details>`).join('');
+$('#faqbtn').onclick = () => $('#faq').classList.add('open');
+$('#faqclose').onclick = () => $('#faq').classList.remove('open');
+$('#faq').onclick = (e) => { if (e.target.id === 'faq') $('#faq').classList.remove('open'); };
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#faq').classList.remove('open'); });
+setInterval(() => api('/api/ping').catch(() => {}), 2000);
+route();
+</script>
+</body>
+</html>
