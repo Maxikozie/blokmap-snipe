@@ -4,10 +4,9 @@ A small Windows app that books your [Blokmap](https://blokmap.com) study seat fo
 
 ## Download
 
-Get **`Blokmap.Reserveren.exe`** from the [releases page](../../releases). It's one file of about 14 MB and there's nothing to install. Windows SmartScreen may warn you because the exe isn't signed: click *More info → Run anyway*.
+Get **`Blokmap.Reserveren.exe`** from the [latest release](../../releases/latest). It's one file of about 14 MB and there's nothing to install. Windows SmartScreen may warn you because the exe isn't signed: click *More info → Run anyway*.
 
-- **v2.0** is a full rewrite in Rust with its own window and login inside the app.
-- **v1.2** is the older Node version (92 MB, opens in an Edge window).
+The older Node version (v1.2, 92 MB, opens in an Edge window) is still on the [releases page](../../releases).
 
 ## How it works
 
