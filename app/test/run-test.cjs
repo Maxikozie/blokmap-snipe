@@ -14,9 +14,10 @@ const MULTI = ['multi', 'multifull'].includes(scen); // 3 dagen die samen openen
 const LEAD = { degraded: 75, netdown: 40 }[scen] || 40;
 const mock = spawn(process.execPath, [path.join(__dirname, 'mock.cjs')], { env: { ...process.env, MOCK_PORT: MP, MOCK_SCEN: LATE.includes(scen) || scen === 'multi' ? 'simple' : scen, MOCK_LEAD: String(LEAD), MOCK_WR: '15', MOCK_DAYS: MULTI ? '3' : '1' }, stdio: ['ignore', 'pipe', 'inherit'] });
 const env = { ...process.env, BLOKMAP_API: `http://127.0.0.1:${MP}/api`, BLOKMAP_AUTH: `http://127.0.0.1:${MP}/auth/api`, BLOKMAP_DATA: data, BLOKMAP_TASK: 'BlokmapReserverenTEST', BLOKMAP_NO_WINDOW: '1', BLOKMAP_PROBE_MARGIN_MS: '5000' };
-let app, base, token;
+let app;
+const { EXE, makeCall, waitReady } = require('./client.cjs');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const call = async (p, body) => { const r = await fetch(base + p, { method: body === undefined ? 'GET' : 'POST', headers: { 'x-token': token, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }); return r.json(); };
+const call = makeCall(data);
 const out = [];
 const say = (m) => { out.push(m); if (!process.env.QUIET) console.log(m); };
 function fail(m) { if (process.env.QUIET) console.log(out.join('\n')); console.log(`❌ [${scen}] ${m}`); cleanup(1); }
@@ -24,16 +25,8 @@ function cleanup(code) { try { app.kill(); } catch {} try { mock.kill(); } catch
 setTimeout(() => fail('timeout'), 200_000);
 (async () => {
   await sleep(600);
-  app = spawn(process.execPath, [path.join(__dirname, '..', 'main.cjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
-  app.stderr.on('data', (d) => process.stderr.write('[app-err] ' + d));
-  await new Promise((res) => app.stdout.on('data', (d) => {
-    const s = String(d);
-    for (const line of s.split('\n')) {
-      const m = line.match(/http:\/\/127\.0\.0\.1:(\d+)\/\?t=([a-f0-9]+)/);
-      if (m) { base = `http://127.0.0.1:${m[1]}`; token = m[2]; res(); }
-      else if (line.trim() && process.env.VERBOSE) console.log('   app> ' + line);
-    }
-  }));
+  app = spawn(EXE, [], { env, stdio: ['ignore', 'ignore', 'ignore'] });
+  await waitReady(data);
   const st0 = await call('/api/session'); if (st0.loggedIn) fail('had niet ingelogd mogen zijn');
   const bad = await call('/api/login/manual', { text: 'blokmap_access_token=X; blokmap_refresh_token=Y' }); if (bad.ok) fail('foute cookies geaccepteerd');
   const lg = await call('/api/login/manual', { text: JSON.stringify([{ name: 'blokmap_access_token', value: 'A1' }, { name: 'blokmap_refresh_token', value: 'R1' }, { name: 'other', value: 'z' }]) });

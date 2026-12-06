@@ -1,0 +1,103 @@
+//! "Hoe werkt het?": vragen en antwoorden.
+use super::theme::*;
+use egui::{vec2, Align, Color32, Context, Layout, Sense, Stroke};
+
+const FAQ: &[(&str, &[&str])] = &[
+    ("Wat doet deze app precies?", &[
+        "Hij doet exact wat jij op blokmap.com zou doen: op het moment dat de reservaties openen, vraagt hij namens jou de gekozen blokken aan. Hij is alleen sneller en vergeet het niet.",
+        "Concreet: 90 seconden vooraf ververst hij je login en zet hij zijn klok gelijk met die van Blokmap. Op de seconde dat de wachtzaal opent, stuurt hij je aanvraag (dezelfde aanvraag als de knop \"Reserveren\" op de site). Daarna volgt hij je reservatie op tot je weet of het gelukt is.",
+    ]),
+    ("Hoe verdeelt Blokmap de plaatsen? (wachtzaal en loting)", &[
+        "Een kwartier vóór het officiële startuur opent de **wachtzaal** (bv. 08:45 voor 09:00). Wie in die periode reserveert, komt in een **wachtrij** (status \"In de wachtrij\"). Op het startuur verdeelt Blokmap de plaatsen onder iedereen in die wachtrij. De site toont daar zelf een aftelklok voor de **loting**.",
+        "Na het startuur geldt: wie eerst komt, eerst maalt, voor wat er nog over is. De app stuurt je aanvraag meteen bij de opening van de wachtzaal, zodat je zeker in de wachtrij zit. Een plaats kan niemand garanderen: zijn er meer aanvragen dan plaatsen, dan beslist de loting.",
+    ]),
+    ("Waarom moet ik inloggen? Is dat veilig?", &[
+        "Om voor jou te reserveren heeft de app jouw \"inlogbewijs\" (cookies) nodig. Met de knop **Inloggen op Blokmap** opent de echte Blokmap-site hier in de app (in een eigen, afgeschermd venster, los van je gewone browser). Je logt in zoals altijd, ook met Google of je UGent-account. Zodra je ingelogd bent, neemt de app alleen dat bewijs over. Je wachtwoord ziet de app nooit.",
+        "Weigert Google of Microsoft de login in de app? Kies dan bij **Lukt het niet?** voor het Edge-venster of voor de handmatige manier.",
+        "Alles blijft op je eigen pc (in **%LOCALAPPDATA%\\BlokmapReserveren**) en wordt alleen naar blokmap.com gestuurd. Klik je op **Uitloggen**, dan wordt het gewist.",
+    ]),
+    ("Wat zijn cookies?", &[
+        "Een cookie is een klein bestandje dat je browser bewaart als je inlogt. Het werkt als een toegangsbadge: zolang je het hebt, weet Blokmap dat jij het bent. Daarom: deel je cookies met **niemand**.",
+    ]),
+    ("\"Automatisch\" of \"In dit venster wachten\"?", &[
+        "**Automatisch**: de app maakt een Windows-taak die hem 10 minuten vóór de opening zelf start. Lukt die start niet, dan probeert Windows het nog een paar keer opnieuw, tot enkele minuten na de opening (ruim voor de loting). Je mag de app sluiten. De app houdt je pc tot dan wakker.",
+        "**In dit venster wachten**: laat het venster gewoon open (minimaliseren mag); je ziet een aftelklok.",
+        "In beide gevallen: **pc aan, aan de stroom, niet afsluiten, niet herstarten en niet afmelden** (vergrendelen mag wel). Een laptop met de klep dicht op batterij gaat vaak toch slapen. Sluit hem dus aan op de lader.",
+    ]),
+    ("Moet mijn pc aan blijven?", &[
+        "Ja. De app draait op jouw pc. Staat die uit of slaapt hij op het moment zelf, dan kan er niets gebeuren. Tip: laat hem 's nachts aan de lader liggen en zet de klep open of zorg dat je laptop niet slaapt met de klep dicht.",
+    ]),
+    ("Kan ik meerdere dagen tegelijk plannen?", &[
+        "Ja, als hun reservatie op **hetzelfde moment** opent (dat staat onder elke dag, bv. \"opent zo 6 dec, 08:45\"). Klik alle dagen aan die je wil. Je kiest daarna één keer je blokken; die gelden voor elke gekozen dag. De app stuurt per dag een aparte aanvraag: lukt de ene dag niet, dan gaan de andere gewoon door.",
+        "Dagen die op een ander moment openen, plan je later apart: de app onthoudt één planning tegelijk.",
+    ]),
+    ("Kies ik zelf mijn tafel?", &[
+        "Nee. Blokmap wijst zelf je tafel en plaats toe. Na de verdeling zie je hier (en op blokmap.com) waar je zit.",
+    ]),
+    ("Kan ik samen met vrienden reserveren?", &[
+        "Ja, als jullie op Blokmap **bevriend** zijn (buddies). Onder de blokken vink je ze aan. Jij reserveert dan voor de hele groep. Je vrienden moeten deze app dan niet ook gebruiken voor dezelfde blokken, anders krijg je dubbele aanvragen.",
+        "Lukt het niet met de groep (bv. groep te groot of een vriend heeft al een plaats), dan probeert de app het automatisch voor jou alleen.",
+    ]),
+    ("Wat als ik niet kom opdagen?", &[
+        "Dan krijg je een **strike**, per blok. Daarom reserveert de app alleen dagen die jij kiest en waarvan de reservatie nog moet openen. Kan je toch niet? Annuleer op blokmap.com bij \"Mijn reservaties\".",
+    ]),
+    ("Hoe check ik in?", &[
+        "In de bib scan je de **QR-code op je tafel** met je gsm (blokmap.com, ingelogd). Dat kan vanaf 5 minuten vóór tot 30 minuten na de start van je blok. Check je niet in, dan telt dat als niet komen opdagen.",
+    ]),
+    ("Waarom zie ik vandaag of dit weekend niet?", &[
+        "Dat is een veiligheid. Je kan alleen dagen kiezen waarvan de reservatie nog moet openen. Zo kan de app nooit per ongeluk een dag reserveren die al open is.",
+    ]),
+    ("Windows zegt \"Windows heeft uw pc beveiligd\"", &[
+        "Dat komt omdat de app niet \"ondertekend\" is (dat kost geld). Klik op **Meer informatie** → **Toch uitvoeren**. Doe dit alleen als je de app van iemand kreeg die je vertrouwt.",
+    ]),
+    ("Het is misgegaan. Wat nu?", &[
+        "Open blokmap.com en reserveer meteen zelf; na de loting kan je vaak nog vrije plaatsen nemen. Bij \"Wat gebeurt er? → Details tonen\" zie je wat de app deed. Het volledige logboek staat in **%LOCALAPPDATA%\\BlokmapReserveren\\log.txt**.",
+    ]),
+    ("Werkt dit voor andere bibliotheken?", &[
+        "Ja, voor elke Blokmap-locatie met reservaties: kies ze bovenaan bij \"Locatie\".",
+    ]),
+];
+
+pub fn show(ctx: &Context, open: &mut bool, sel: &mut usize) {
+    let p = pal(ctx);
+    let screen = ctx.content_rect();
+    let w = (screen.width() - 64.0).min(720.0);
+    let h = (screen.height() - 150.0).clamp(200.0, 600.0);
+    let mut close = false;
+    let r = egui::Modal::new(egui::Id::unique("faq"))
+        .backdrop_color(Color32::from_black_alpha(if p.dark { 150 } else { 90 }))
+        .frame(egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.line)).corner_radius(egui::CornerRadius::same(16)).inner_margin(egui::Margin::same(24)).shadow(ctx.global_style().visuals.window_shadow))
+        .show(ctx, |ui| {
+            ui.set_width(w);
+            ui.horizontal(|ui| {
+                text(ui, "Hoe werkt het?", bold(21.0), p.text);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if button(ui, "Sluiten", Btn::Plain, false, true).clicked() { close = true; }
+                });
+            });
+            ui.add_space(8.0);
+            egui::ScrollArea::vertical().max_height(h).min_scrolled_height(h).auto_shrink([false, true]).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for (i, (q, paras)) in FAQ.iter().enumerate() {
+                    let is_open = *sel == i;
+                    let galley = ui.painter().layout_no_wrap((*q).to_owned(), sb(14.5), Color32::PLACEHOLDER);
+                    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), galley.size().y + 24.0), Sense::click());
+                    if resp.hovered() { ui.painter().rect_filled(rect, 9.0, p.surface2); ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+                    let col = if is_open || resp.hovered() { p.accent } else { p.text };
+                    ui.painter().galley(egui::pos2(rect.left() + 10.0, rect.center().y - galley.size().y / 2.0), galley, col);
+                    let ir = egui::Rect::from_center_size(egui::pos2(rect.right() - 18.0, rect.center().y), egui::Vec2::splat(14.0));
+                    icon(ui.painter(), ir, if is_open { Icon::ChevUp } else { Icon::ChevDown }, if is_open { p.accent } else { p.muted }, 1.9);
+                    if resp.clicked() { *sel = if is_open { usize::MAX } else { i }; }
+                    if is_open {
+                        egui::Frame::new().inner_margin(egui::Margin { left: 10, right: 22, top: 2, bottom: 12 }).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.spacing_mut().item_spacing.y = 9.0;
+                            for t in paras.iter() { para(ui, t, 14.0, p.muted); }
+                        });
+                    }
+                    if i + 1 < FAQ.len() { hline(ui); }
+                }
+            });
+        });
+    if close || r.should_close() { *open = false; }
+}

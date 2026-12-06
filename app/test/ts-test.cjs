@@ -1,12 +1,14 @@
 // Bewijst het hele plan-pad met de echte Windows Taakplanner:
 //   1. de app registreert zijn taak (testnaam BlokmapReserverenTEST) met hoofdstart + reservestarts;
 //   2. Windows start de exe zelf met --auto, vanuit de map met spaties.
+// (De app wordt aangestuurd over haar named pipe, zie client.cjs.)
 // Veilig: de exe die Windows start, vindt een zelftest-aanvraag (max. 5 min geldig) en schrijft dan alleen een
 // uitslagbestand, zonder iets anders te doen. De testtaak wordt altijd weer verwijderd.
 // Gebruik: APP_EXE="..\Blokmap Reserveren\Blokmap Reserveren.exe" node test/ts-test.cjs   (duurt ± 3 min, gewone app dicht)
 'use strict';
 const { spawn, execFileSync } = require('node:child_process');
 const path = require('node:path'); const fs = require('node:fs'); const os = require('node:os');
+const { makeCall, waitReady } = require('./client.cjs');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const EXE = path.resolve(process.env.APP_EXE || '');
 if (!process.env.APP_EXE || !fs.existsSync(EXE)) { console.log('❌ zet APP_EXE op de exe'); process.exit(1); }
@@ -35,10 +37,9 @@ setTimeout(() => done(1, '❌ timeout'), 6 * 60_000);
     try { const i = JSON.parse(fs.readFileSync(path.join(REAL, 'instance.json'), 'utf8')); process.kill(i.pid, 0); done(1, '❌ de gewone app staat nog open: sluit ze eerst'); } catch {}
   }
   app = spawn(EXE, [], { env, stdio: 'ignore' });
-  let inst = null;
-  for (let i = 0; i < 80 && !inst; i++) { await sleep(250); try { const x = JSON.parse(fs.readFileSync(path.join(data, 'instance.json'), 'utf8')); if (x.pid === app.pid) inst = x; } catch {} }
-  if (!inst) done(1, '❌ exe startte niet');
-  const call = async (p, body) => (await fetch(`http://127.0.0.1:${inst.port}${p}`, { method: body === undefined ? 'GET' : 'POST', headers: { 'x-token': inst.token, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })).json();
+  const ping = await waitReady(data).catch(() => null);
+  if (!ping || ping.pid !== app.pid) done(1, '❌ exe startte niet');
+  const call = makeCall(data);
   const lg = await call('/api/login/manual', { text: 'blokmap_access_token=A1; blokmap_refresh_token=R1' }); if (!lg.ok) done(1, '❌ login');
   const days = (await call('/api/days?loc=70')).days;
   const cfg = await call('/api/config', { loc: 70, day: days[0].day, slotIds: days[0].slots.map((s) => s.id), friendIds: [] }); if (!cfg.ok) done(1, '❌ config');
@@ -70,7 +71,7 @@ setTimeout(() => done(1, '❌ timeout'), 6 * 60_000);
   while (!r && Date.now() < first + 75_000) { await sleep(1000); try { r = JSON.parse(fs.readFileSync(RES, 'utf8')); } catch {} }
   if (!r) done(1, '❌ Windows heeft de exe NIET gestart (geen uitslag)');
   console.log('   uitslag van de door Windows gestarte exe:', JSON.stringify({ ...r, vertragingSec: Math.round((r.at - first) / 100) / 10 }));
-  if (!r.auto || !r.sea || path.resolve(r.execPath).toLowerCase() !== EXE.toLowerCase() || path.resolve(r.data).toLowerCase() !== REAL.toLowerCase()) done(1, '❌ de exe startte, maar niet zoals verwacht');
+  if (!r.auto || path.resolve(r.execPath).toLowerCase() !== EXE.toLowerCase() || path.resolve(r.data).toLowerCase() !== REAL.toLowerCase()) done(1, '❌ de exe startte, maar niet zoals verwacht');
   if (fs.existsSync(REQ)) done(1, '❌ zelftest-aanvraag niet opgeruimd door de exe');
   const info = ps(`$i = Get-ScheduledTask -TaskName '${TASK}' | Get-ScheduledTaskInfo; "$($i.LastTaskResult) $($i.NextRunTime.ToString('HH:mm:ss'))"`);
   console.log('   Taakplanner: laatste resultaat en volgende (reserve)start: ' + info);
