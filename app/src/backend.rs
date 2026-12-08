@@ -43,7 +43,7 @@ pub fn plan() -> Plan {
     }
 }
 /// Bewaart de keuze. Eén dag of meerdere; de blokken kies je op één dag, voor de andere dagen gelden dezelfde uren.
-pub fn save_config(loc: i64, wanted_days: &[String], slot_ids: &[i64], friend_ids: &[String], friend_names: &[String]) -> Result<Cfg, String> {
+pub fn save_config(loc: i64, wanted_days: &[String], slot_ids: &[i64], friend_ids: &[String], friend_names: &[String], zone_ids: &[i64], zone_names: &[String]) -> Result<Cfg, String> {
     let days = api::get_upcoming_days(loc).map_err(|e| e.msg())?;
     let mut wanted: Vec<String> = wanted_days.to_vec();
     wanted.sort();
@@ -69,6 +69,15 @@ pub fn save_config(loc: i64, wanted_days: &[String], slot_ids: &[i64], friend_id
     let rf = rf.unwrap_or(0);
     let l = api::get_location(loc).map_err(|e| e.msg())?;
     let me = api::me().or_else(|| api::get_me().ok());
+    // Zonevoorkeur: alleen zones die op de gekozen dagen bestaan, hoogstens zes. Lukt het ophalen niet, dan zoals gekozen.
+    let (zone_ids, zone_names): (Vec<i64>, Vec<String>) = match api::get_zones(loc) {
+        Ok(all) => {
+            let usable: Vec<i64> = zone_ids.iter().copied().filter(|id| per_day.iter().any(|(d, _)| all.iter().any(|z| z.id == *id && z.usable_on(&d.day)))).collect();
+            api::zone_prefs(&usable, None, "").into_iter().filter_map(|id| all.iter().find(|z| z.id == id).map(|z| (z.id, z.name.clone()))).unzip()
+        }
+        Err(_) => api::zone_prefs(zone_ids, None, "").into_iter()
+            .map(|id| (id, zone_ids.iter().position(|x| *x == id).and_then(|i| zone_names.get(i)).cloned().unwrap_or_else(|| format!("Zone {id}")))).unzip(),
+    };
     let cfg = Cfg {
         loc,
         loc_name: l.name.clone(),
@@ -78,6 +87,8 @@ pub fn save_config(loc: i64, wanted_days: &[String], slot_ids: &[i64], friend_id
         slot_labels: per_day.iter().flat_map(|(d, _)| d.slot_labels.clone()).collect(),
         friend_ids: friend_ids.to_vec(),
         friend_names: friend_names.to_vec(),
+        zone_ids,
+        zone_names,
         reservable_from: to_iso(rf),
         waiting_room_sec: l.waiting_room_sec.unwrap_or(0.0),
         profile_id: me.map(|m| m.id),
@@ -176,6 +187,26 @@ pub fn check() -> Vec<Check> {
     } else {
         add(false, "Geen geldige keuze opgeslagen.".into());
     }
+    // Zonevoorkeur: bestaan de gekozen zones nog?
+    let mut zones_now: Option<Vec<api::Zone>> = None;
+    if valid && !cfg.zone_ids.is_empty() {
+        match api::get_zones(cfg.loc) {
+            Ok(all) => {
+                let name = |i: usize, id: &i64| all.iter().find(|z| z.id == *id).map(|z| z.name.clone()).or_else(|| cfg.zone_names.get(i).cloned()).unwrap_or_else(|| format!("zone {id}"));
+                let (mut keep, mut gone) = (Vec::new(), Vec::new());
+                for (i, id) in cfg.zone_ids.iter().enumerate() {
+                    if days.iter().any(|d| all.iter().any(|z| z.id == *id && z.usable_on(&d.day))) { keep.push(name(i, id)); } else { gone.push(name(i, id)); }
+                }
+                if gone.is_empty() {
+                    add(true, format!("Voorkeur voor zones: {}", keep.join(" → ")));
+                } else {
+                    add(false, format!("Deze voorkeurzone(s) bestaan niet meer en worden overgeslagen: {}.{}", gone.join(", "), if keep.is_empty() { " Je krijgt dan een plaats in eender welke zone.".to_string() } else { format!(" Wel nog: {}.", keep.join(" → ")) }));
+                }
+                zones_now = Some(all);
+            }
+            Err(e) => add(false, format!("Je voorkeurzones konden niet nagekeken worden ({}). De app gebruikt je opgeslagen voorkeur.", e.msg())),
+        }
+    }
     // Proefaanvraag: exact de aanvragen van straks, één per dag. VEILIG: alleen voor een gekozen dag en alleen
     // zolang die nog niet reserveerbaar is, dus Blokmap kan ze enkel weigeren met "nog niet open".
     if let (Some(me), true, Some(slots), false) = (&me, valid, &slots, engine::running()) {
@@ -188,7 +219,18 @@ pub fn check() -> Vec<Check> {
                 if !safe { continue; }
                 let for_day = if multi { format!(" voor {}", fmt_day_short(&d.day)) } else { String::new() };
                 let ids: Vec<i64> = sl.iter().map(|s| s.id).collect();
-                match api::post(&format!("/locations/{}/reservations/{}", cfg.loc, me.id), api::probe_body(&ids, &cfg.friend_ids), 15_000) {
+                let zone_ids = api::zone_prefs(&cfg.zone_ids, zones_now.as_deref(), &d.day);
+                let url = format!("/locations/{}/reservations/{}", cfg.loc, me.id);
+                let mut res = api::post(&url, api::probe_body(&ids, &cfg.friend_ids, &zone_ids), 15_000);
+                // Wijst Blokmap de aanvraag met zonevoorkeur af, dan doet de app het straks zonder: dat hier ook zo nakijken.
+                if let Ok(r) = &res {
+                    let c = r.code().to_ascii_lowercase();
+                    if !zone_ids.is_empty() && !r.ok() && !c.contains("notreservableyet") && !c.contains("friend") && !c.contains("grouptoolarge") {
+                        add(false, format!("Blokmap aanvaardt je zonevoorkeur{for_day} niet ({}). De app reserveert dan zonder voorkeur.", if r.code().is_empty() { format!("HTTP {}", r.status) } else { r.code().to_string() }));
+                        res = api::post(&url, api::probe_body(&ids, &cfg.friend_ids, &[]), 15_000);
+                    }
+                }
+                match res {
                     Ok(r) => {
                         let c = r.code().to_ascii_lowercase();
                         if c.contains("notreservableyet") {
@@ -290,6 +332,7 @@ pub fn dispatch(method: &str, path: &str, body: &Value) -> (u16, Value) {
         ("POST", "/api/logout") => ok_or(logout().map(|_| json!({ "ok": true }))),
         ("GET", "/api/locations") => json!({ "locations": api::get_locations() }),
         ("GET", "/api/days") => match api::get_upcoming_days(q("loc").parse().unwrap_or(0)) { Ok(d) => json!({ "days": d }), Err(e) => return fail(e) },
+        ("GET", "/api/zones") => match api::get_zones(q("loc").parse().unwrap_or(0)) { Ok(z) => json!({ "zones": z }), Err(e) => return fail(e) },
         ("GET", "/api/friends") => match api::get_friends() { Ok(f) => json!({ "friends": f }), Err(e) => return fail(e) },
         ("GET", "/api/plan") => json!({ "cfg": engine::valid_config(), "task": win::task_info(), "awakePid": win::awake_helper_pid() }),
         ("POST", "/api/config") => {
@@ -297,7 +340,8 @@ pub fn dispatch(method: &str, path: &str, body: &Value) -> (u16, Value) {
             if days.is_empty() { if let Some(d) = body.get("day").and_then(id_str) { days.push(d); } }
             let slot_ids: Vec<i64> = body.get("slotIds").and_then(|a| a.as_array()).map(|a| a.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
             let loc = body.get("loc").and_then(|l| l.as_i64()).unwrap_or(0);
-            ok_or(save_config(loc, &days, &slot_ids, &strs(body.get("friendIds")), &strs(body.get("friendNames"))).map(|cfg| json!({ "ok": true, "cfg": cfg })))
+            let zone_ids: Vec<i64> = body.get("zoneIds").and_then(|a| a.as_array()).map(|a| a.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
+            ok_or(save_config(loc, &days, &slot_ids, &strs(body.get("friendIds")), &strs(body.get("friendNames")), &zone_ids, &strs(body.get("zoneNames"))).map(|cfg| json!({ "ok": true, "cfg": cfg })))
         }
         ("POST", "/api/check") => json!({ "checks": check() }),
         ("POST", "/api/schedule") => ok_or(schedule().map(|s| match s { Scheduled::Now => json!({ "ok": true, "mode": "now" }), Scheduled::Task(w) => json!({ "ok": true, "mode": "task", "when": w }) })),

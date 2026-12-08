@@ -9,7 +9,9 @@ const scen = process.argv[2] || 'full';
 const MP = 47000 + Math.floor(Math.random() * 900);
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'bmtest-'));
 // Scenario's die pas na het instellen "kapot" mogen gaan, starten als 'simple' en wisselen daarna.
-const LATE = ['degraded'];
+const LATE = ['degraded', 'zonegone'];
+// Scenario's waarin een voorkeur voor zones gekozen wordt (Tafel C, dan Tafel B).
+const ZONED = ['simple', 'multi', 'degraded', 'zonebad', 'zonetext', 'zonegone'].includes(scen);
 const MULTI = ['multi', 'multifull'].includes(scen); // 3 dagen die samen openen
 const LEAD = { degraded: 75, netdown: 40 }[scen] || 40;
 const mock = spawn(process.execPath, [path.join(__dirname, 'mock.cjs')], { env: { ...process.env, MOCK_PORT: MP, MOCK_SCEN: LATE.includes(scen) || scen === 'multi' ? 'simple' : scen, MOCK_LEAD: String(LEAD), MOCK_WR: '15', MOCK_DAYS: MULTI ? '3' : '1' }, stdio: ['ignore', 'pipe', 'inherit'] });
@@ -40,8 +42,16 @@ setTimeout(() => fail('timeout'), 200_000);
   const friends = (await call('/api/friends')).friends;
   const allSlots = ['full', 'onefull', 'norequeue'].includes(scen);
   const pick = allSlots || scen === 'multifull' ? days[0].slots.map((s) => s.id) : days[0].slots.slice(0, 2).map((s) => s.id);
-  const cfg = await call('/api/config', { loc: 70, ...(MULTI ? { days: days.map((d) => d.day).reverse() } : { day: days[0].day }), slotIds: pick, friendIds: scen === 'full' ? [friends[0].id] : [] });
+  const zones = (await call('/api/zones?loc=70')).zones;
+  if (!Array.isArray(zones) || zones.length !== 6 || zones.map((z) => z.name).join() !== [...zones.map((z) => z.name)].sort().join()) fail('zones niet goed opgehaald of niet gesorteerd: ' + JSON.stringify(zones));
+  const zid = (nm) => zones.find((z) => z.name === nm).id;
+  // Met opzet ook een afgeschafte zone, een dubbel en een onbestaande: die mogen niet bewaard worden.
+  const zoneIds = ZONED ? [zid('Tafel C'), zid('Tafel B'), zid('Oude leeszaal'), zid('Tafel C'), 9999] : [];
+  const cfg = await call('/api/config', { loc: 70, ...(MULTI ? { days: days.map((d) => d.day).reverse() } : { day: days[0].day }), slotIds: pick, friendIds: scen === 'full' ? [friends[0].id] : [], zoneIds });
   if (!cfg.ok) fail('config: ' + cfg.error);
+  const wantZ = ZONED ? '152,151' : '';
+  if (cfg.cfg.zoneIds.join() !== wantZ || cfg.cfg.zoneNames.join() !== (ZONED ? 'Tafel C,Tafel B' : '')) fail('zonevoorkeur niet goed bewaard: ' + JSON.stringify([cfg.cfg.zoneIds, cfg.cfg.zoneNames]));
+  if (ZONED) say(`✔ zonevoorkeur bewaard: ${cfg.cfg.zoneNames.join(' → ')} (afgeschafte, dubbele en onbestaande zone geweigerd)`);
   if (!cfg.cfg.profileId) fail('profileId niet bewaard in de keuze');
   say(`✔ config opgeslagen: ${cfg.cfg.slotIds.length} blokken, venster ${cfg.cfg.reservableFrom}`);
   if (MULTI) {
@@ -55,6 +65,7 @@ setTimeout(() => fail('timeout'), 200_000);
     const probe = ck.checks.find((c) => /Proefaanvraag/.test(c.text));
     if (!probe || !probe.ok || ck.checks.some((c) => /Proefaanvraag/.test(c.text) && !c.ok)) fail('proefaanvraag in de test-knop faalt: ' + JSON.stringify(ck.checks));
     if (MULTI && !/voor 3 van de 3 dagen/.test(probe.text)) fail('proefaanvraag niet voor elke dag gedaan: ' + probe.text);
+    if (!ck.checks.some((c) => c.ok && /Voorkeur voor zones: Tafel C → Tafel B/.test(c.text))) fail('test-knop toont de zonevoorkeur niet: ' + JSON.stringify(ck.checks));
     say('✔ test-knop: ' + ck.checks.map((c) => (c.ok ? '✓ ' : '✗ ') + c.text).join(' | '));
   }
   if (LATE.includes(scen)) await fetch(`http://127.0.0.1:${MP}/setscen?s=${scen}`);
@@ -76,6 +87,19 @@ setTimeout(() => fail('timeout'), 200_000);
       if (ms.reused) fail('refresh-token hergebruikt!');
       if (ms.mixed) fail('een aanvraag bevatte blokken van meerdere dagen!');
       const allCreated = e.phase === 'done' && states.every((s) => s === 'Created');
+      // Zonevoorkeur: het veld gaat altijd mee (zoals de site), met precies de bewaarde voorkeur.
+      if (ms.noZoneField) fail('aanvraag zonder het veld zonePreferences: ' + ms.noZoneField);
+      const zr = ms.zoneReqs.join(' | ');
+      const logHas = (re) => st.log.some((l) => re.test(l.msg));
+      if (scen === 'zonebad' || scen === 'zonetext') {
+        if (zr !== '152,151 | ' || ms.posts !== 2) fail('verwacht 1 aanvraag met voorkeur en daarna 1 zonder: ' + JSON.stringify(ms.zoneReqs));
+        if (!allCreated || !logHas(/opnieuw zonder voorkeur/)) fail('terugval zonder zonevoorkeur werkte niet: ' + states);
+      } else if (scen === 'zonegone') {
+        if (zr !== '152' || ms.posts !== 1) fail('de verdwenen zone had niet meegestuurd mogen worden: ' + JSON.stringify(ms.zoneReqs));
+        if (!allCreated || !logHas(/bestaan niet meer en worden overgeslagen: Tafel B/)) fail('verdwenen zone niet netjes overgeslagen: ' + states);
+      } else if (ms.zoneReqs.some((z) => z !== wantZ)) fail(`verwacht in elke aanvraag de voorkeur "${wantZ}": ` + JSON.stringify(ms.zoneReqs));
+      if (ZONED && scen !== 'zonebad' && scen !== 'zonetext' && e.results.some((r) => r.state === 'Created' && r.zone !== 'Tafel C')) fail('niet in de eerste voorkeurzone beland: ' + JSON.stringify(e.results.map((r) => r.zone)));
+      if (ZONED) say(`✔ zonevoorkeur in de aanvragen: [${zr}]`);
       if (scen === 'full') {
         if (!allCreated) fail('verwacht alle 5 blokken Created');
         if (ms.requeues !== 1) fail('verwacht precies 1x "opnieuw indienen" voor het afgewezen blok, kreeg ' + ms.requeues);
@@ -92,7 +116,7 @@ setTimeout(() => fail('timeout'), 200_000);
         if (!allCreated) fail('verwacht alle 5 blokken Created (terugval op nieuwe aanvraag)');
       } else if (scen === 'onefull') {
         if (e.phase !== 'done' || states.filter((s) => s === 'Created').length !== 4 || states[2]) fail('verwacht 4 blokken Created en het volle blok niet: ' + states);
-      } else if (['skew', 'netdown', 'simple', 'degraded', 'auth5xx', 'shift'].includes(scen)) {
+      } else if (['skew', 'netdown', 'simple', 'degraded', 'auth5xx', 'shift', 'zonebad', 'zonetext', 'zonegone'].includes(scen)) {
         if (!allCreated) fail('verwacht alles gereserveerd: ' + states);
         if (scen === 'simple' && ms.posts !== 2) fail('verwacht 1 proefaanvraag + 1 echte aanvraag, kreeg ' + ms.posts + ' POSTs');
       } else if (scen === 'asyncvis') {

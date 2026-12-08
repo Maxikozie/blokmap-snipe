@@ -13,6 +13,10 @@
 //   norequeue "opnieuw indienen" wordt geweigerd (terugval op een nieuwe aanvraag)
 //   onefull   één blok is volzet, de rest niet (na de loting)
 //   multifull de tweede dag is helemaal volzet, de andere dagen niet (gebruik met MOCK_DAYS=3)
+//   zonebad   een aanvraag met zonevoorkeur wordt geweigerd met een onbekende code (zonder voorkeur lukt ze)
+//   zonetext  idem, maar het antwoord is platte tekst in plaats van JSON
+//   zonegone  de zone "Tafel B" bestaat niet meer (een aanvraag die ze nog noemt, wordt geweigerd)
+// Zones: Tafel A–E (150–154) en een afgeschafte zone (36). zonePreferences wordt streng nagekeken.
 // MOCK_DAYS=n geeft n kiesbare dagen die op hetzelfde moment openen (blokken 101–105, 201–205, 301–305, …).
 'use strict';
 const http = require('node:http');
@@ -29,6 +33,11 @@ const DAY = dayAt(0);
 const SLOTS = Array.from({ length: NDAYS }, (_, k) => [1, 2, 3, 4, 5].map((i) => ({ id: 100 * (k + 1) + i, day: dayAt(k), startTime: `${String(7 + i * 2).padStart(2, '0')}:00:00`, endTime: `${String(8 + i * 2).padStart(2, '0')}:30:00`, startsAt: `${dayAt(k)}T0${i}:00:00Z`, reservableFrom: new Date(T0).toISOString() }))).flat();
 // een al open dag (moet NIET getoond worden)
 const OPEN = { id: 99, day: today, startTime: '08:00:00', endTime: '10:00:00', startsAt: `${today}T07:00:00Z`, reservableFrom: new Date(Date.now() - 3600e3).toISOString() };
+const zone = (id, nm, extra = {}) => ({ id, locationId: 70, name: { id: id + 1000, nl: nm, en: null, fr: null, de: null }, seatCount: 10, activeFrom: '2020-01-01', activeUntil: null, reservableFrom: '2020-01-01', reservableUntil: null, hasReservationSeatAssignment: true, ...extra });
+const ALLZONES = [zone(36, 'Oude leeszaal', { seatCount: 206, activeUntil: today, reservableFrom: null }), ...['C', 'A', 'E', 'B', 'D'].map((l) => zone(150 + 'ABCDE'.indexOf(l), 'Tafel ' + l))];
+const zonesNow = () => ALLZONES.filter((z) => !(SCEN === 'zonegone' && z.id === 151));
+const zoneReqs = []; // zonePreferences van elke aanvraag na het openingsuur
+let noZoneField = 0;
 const ME = 'me-1';
 let access = { tok: 'A1', exp: Date.now() + (SCEN === 'expired' ? 8_000 : 20_000) }; // verloopt snel → test refresh
 let refresh = 'R1';
@@ -36,7 +45,7 @@ const issued = new Set(['R1']);
 let n = 1;
 const res = []; // reservaties
 let posts = 0, refreshes = 0, reused = 0, requeues = 0, authFails = 0, mixed = 0, loginMode = 'ok';
-const stats = () => ({ posts, refreshes, reused, requeues, mixed, res: res.map((r) => `${r.openingTimeId}:${r.state}`) });
+const stats = () => ({ posts, refreshes, reused, requeues, mixed, zoneReqs, noZoneField, res: res.map((r) => `${r.openingTimeId}:${r.state}`) });
 
 function cookies(req) { const o = {}; for (const p of (req.headers.cookie || '').split(';')) { const i = p.indexOf('='); if (i > 0) o[p.slice(0, i).trim()] = p.slice(i + 1).trim(); } return o; }
 function authed(req) { const c = cookies(req); return c.blokmap_access_token === access.tok && Date.now() < access.exp; }
@@ -83,13 +92,14 @@ http.createServer(async (req, resp) => {
     const wk = u.searchParams.get('inWeekOf');
     return j(resp, 200, wk === today ? [OPEN, ...SLOTS] : SLOTS);
   }
+  if (q === '/locations/70/zones') return degraded ? j(resp, 500, { message: 'stuk' }) : j(resp, 200, zonesNow());
   if (!authed(req)) return err(resp, 401, 'InvalidAccessToken');
   if (q === '/auth/me') return degraded ? j(resp, 500, { message: 'stuk' }) : j(resp, 200, { id: ME, username: 'tester', firstName: 'Test', lastName: 'Persoon' });
   if (q === `/profiles/${ME}/friends`) return j(resp, 200, [{ id: 'f1', firstName: 'Test', lastName: 'Vriend', acceptedAt: '2026-01-01' }]);
   if (q === `/profiles/${ME}/reservations`) {
     if (degraded && Date.now() < T0 + 6000) return j(resp, 500, { message: 'stuk' });
     const visible = res.filter((r) => SCEN !== 'asyncvis' || Date.now() - r.made > 8000);
-    return j(resp, 200, visible.map((r) => ({ ...r, zone: { name: { nl: 'Tafel ' + 'ABCDE'[r.openingTimeId % 5] } }, seatNumber: r.state === 'Created' ? r.openingTimeId % 10 : null })));
+    return j(resp, 200, visible.map((r) => ({ ...r, zone: { name: { nl: r.zoneName || 'Tafel ' + 'ABCDE'[r.openingTimeId % 5] } }, seatNumber: r.state === 'Created' ? r.openingTimeId % 10 : null })));
   }
   if (q === '/reservations/requeue' && req.method === 'POST') {
     requeues++;
@@ -107,7 +117,18 @@ http.createServer(async (req, resp) => {
     for (const id of ids) if (!SLOTS.some((s) => s.id === id)) return err(resp, 422, 'NotFound');
     const reqDays = new Set(ids.map((id) => SLOTS.find((s) => s.id === id).day));
     if (reqDays.size !== 1) { mixed++; return err(resp, 422, 'MockMeerdereDagenInEenAanvraag'); } // de site stuurt één dag per aanvraag
+    // Zoals de echte server: eerst de vorm van de aanvraag, dan pas het openingsuur.
+    const zp = b.zonePreferences;
+    if (zp === undefined) noZoneField++;
+    else if (!Array.isArray(zp) || zp.some((x) => !Number.isInteger(x))) { resp.writeHead(422, { 'Content-Type': 'text/plain' }); return resp.end('Failed to deserialize the JSON body into the target type: zonePreferences: invalid type'); }
     if (Date.now() < T0REAL()) return err(resp, 422, 'OpeningTimeNotReservableYet', { reservableFrom: new Date(T0REAL()).toISOString() });
+    zoneReqs.push((zp || []).join(','));
+    if (zp?.length) {
+      if (SCEN === 'zonebad') return err(resp, 422, 'ZonePreferenceInvalid');
+      if (SCEN === 'zonetext') { resp.writeHead(422, { 'Content-Type': 'text/plain' }); return resp.end('zone preferences are not accepted'); }
+      if (zp.length > 6 || new Set(zp).size !== zp.length) return err(resp, 422, 'ZonePreferenceInvalid');
+      if (zp.some((id) => !zonesNow().some((z) => z.id === id && !z.activeUntil))) return err(resp, 422, 'ZoneNotFound');
+    }
     if (SCEN === 'full' && posts === 2) return j(resp, 500, { message: 'boom' });          // eerste echte poging: serverfout
     if (SCEN === 'full' && ids.length > 3) return err(resp, 422, 'ReservationTooLong');      // test opsplitsen
     if (SCEN === 'allfull') return err(resp, 422, 'Full');
@@ -116,7 +137,7 @@ http.createServer(async (req, resp) => {
     if (b.friendIds?.length) return err(resp, 422, 'FriendReservationDuplicate');
     const active = res.filter((r) => ['Pending', 'Queued', 'Created'].includes(r.state));
     if (ids.some((id) => active.some((r) => r.openingTimeId === id))) return err(resp, 422, 'ReservationDuplicate');
-    const created = ids.map((id) => ({ id: `r${res.length + 1}-${id}`, openingTimeId: id, day: [...reqDays][0], state: Date.now() < DRAW() ? 'Queued' : 'Pending', t: Date.now(), made: Date.now() }));
+    const created = ids.map((id) => ({ id: `r${res.length + 1}-${id}`, openingTimeId: id, day: [...reqDays][0], state: Date.now() < DRAW() ? 'Queued' : 'Pending', t: Date.now(), made: Date.now(), zoneName: zp?.length ? ALLZONES.find((z) => z.id === zp[0]).name.nl : undefined }));
     res.push(...created);
     return j(resp, 201, created);
   }

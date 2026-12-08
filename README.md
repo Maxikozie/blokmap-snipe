@@ -11,11 +11,11 @@ The older Node version (v1.2, 92 MB, opens in an Edge window) is still on the [r
 ## How it works
 
 1. Open the app and click **Inloggen op Blokmap**. The real Blokmap site opens inside the app; log in with your normal account. The app notices when you're in and takes it from there. It never sees your password.
-2. Pick a location, one or more days that open at the same time, your time slots and any buddies.
+2. Pick a location, one or more days that open at the same time, your time slots, any buddies and, if you like, up to six preferred zones (tables) in order.
 3. Choose **Automatisch**. The app adds a Windows scheduled task that wakes the PC and starts it just before booking opens, plus a few backup starts. Or choose **In dit venster wachten** and leave the window open.
 4. Click **Test of alles klaar staat** to check that everything is ready.
 
-At opening time the app sends one request per day and keeps track of the waiting room and the lottery. If a slot is rejected, it tries once more. Your login and settings stay on your own PC in `%LOCALAPPDATA%\BlokmapReserveren`.
+At opening time the app sends one request per day and keeps track of the waiting room and the lottery. If a slot is rejected, it tries once more. Your zone preference travels with each request the way the site sends it; if Blokmap refuses it, the app asks again without one. Your login and settings stay on your own PC in `%LOCALAPPDATA%\BlokmapReserveren`.
 
 If Google or Microsoft refuse to sign you in inside the app, open **Lukt het niet?** on the login screen: you can log in through a separate Edge window or paste your cookies by hand.
 

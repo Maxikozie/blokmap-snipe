@@ -13,7 +13,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const mock = spawn(process.execPath, [path.join(__dirname, 'mock.cjs')], { env: { ...process.env, MOCK_PORT: MP, MOCK_SCEN: 'simple', MOCK_LEAD: '45', MOCK_WR: '8', MOCK_DAYS: '3' }, stdio: 'ignore' });
 const env = {
   ...process.env, BLOKMAP_API: `http://127.0.0.1:${MP}/api`, BLOKMAP_AUTH: `http://127.0.0.1:${MP}/auth/api`, BLOKMAP_DATA: data, BLOKMAP_TASK: 'BlokmapReserverenTEST',
-  BLOKMAP_LOGIN_URL: `http://127.0.0.1:${MP}/autologin`, BLOKMAP_COOKIE_DOMAIN: '127.0.0.1', BLOKMAP_UI: 'weblogin,pick2,submit,log',
+  BLOKMAP_LOGIN_URL: `http://127.0.0.1:${MP}/autologin`, BLOKMAP_COOKIE_DOMAIN: '127.0.0.1', BLOKMAP_UI: 'weblogin,pick2,zones,submit,log',
 };
 let app;
 const shot = (name) => { if (OUT) { fs.mkdirSync(OUT, { recursive: true }); spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'screen.ps1'), String(app.pid), path.join(OUT, name)], { stdio: 'ignore' }); } };
@@ -45,6 +45,9 @@ const exited = (p, ms) => new Promise((res) => { if (p.exitCode !== null) return
   const stats = await (await fetch(`http://127.0.0.1:${MP}/stats`)).json();
   if (st.engine.results.length !== 10 || !st.engine.results.every((r) => r.state === 'Created')) return done(1, '❌ niet alle 10 blokken gelukt: ' + JSON.stringify(st.engine.results));
   if (stats.reused || stats.mixed || stats.posts !== 2) return done(1, '❌ mock: ' + JSON.stringify(stats));
+  // het venster koos de zones "Tafel B, dan Tafel A" (in die volgorde) en stuurde ze met elke aanvraag mee
+  if (stats.noZoneField || stats.zoneReqs.join('|') !== '151,150|151,150' || !st.engine.results.every((r) => r.zone === 'Tafel B')) return done(1, '❌ zonevoorkeur van het venster klopt niet: ' + JSON.stringify([stats.zoneReqs, st.engine.results.map((r) => r.zone)]));
+  console.log('✔ zonevoorkeur uit het venster (Tafel B → Tafel A) ging met elke aanvraag mee');
   console.log('✔ 10/10 blokken gereserveerd (2 dagen, 1 aanvraag per dag, refresh-token nooit hergebruikt)');
   await sleep(1200); shot('2-klaar.png');
   if (appExited) return done(1, '❌ het venster sloot vanzelf na de reservatie');

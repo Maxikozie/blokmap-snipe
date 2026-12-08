@@ -2,7 +2,7 @@
 use super::status_view::{cfg_days_text, results_list};
 use super::theme::*;
 use super::{page, App, Job, Mode};
-use crate::api::{DaySlot, Location, UpcomingDay};
+use crate::api::{DaySlot, Location, UpcomingDay, Zone, MAX_ZONE_PREFS};
 use crate::backend::{self, Scheduled};
 use crate::engine::SavedResult;
 use crate::util::*;
@@ -36,6 +36,17 @@ impl App {
         Some(Choice { rf: parse_iso(&chosen[0].reservable_from).unwrap_or(0), days: per, labels, total, uneven })
     }
 
+    /// De zones waaruit je kan kiezen: die waar je op minstens één gekozen dag kan reserveren.
+    fn zone_options(&self) -> Vec<Zone> {
+        self.zones.iter().filter(|z| self.day_sel.iter().any(|d| z.usable_on(d))).cloned().collect()
+    }
+    /// De gekozen voorkeur (in volgorde), beperkt tot wat er te kiezen valt. Bij één zone valt er niets te kiezen.
+    fn zone_choice(&self) -> Vec<Zone> {
+        let opts = self.zone_options();
+        if opts.len() < 2 { return vec![]; }
+        self.zone_sel.iter().filter_map(|id| opts.iter().find(|z| z.id == *id).cloned()).take(MAX_ZONE_PREFS).collect()
+    }
+
     pub(super) fn view_plan(&mut self, ui: &mut Ui, body: Rect) {
         let gut = 22.0;
         if body.width() >= 900.0 {
@@ -47,6 +58,7 @@ impl App {
                     ui.add_space(24.0);
                     inset(ui, gut, gut, |ui| self.plan_sections(ui));
                     ui.add_space(30.0);
+                    if self.dbg("bottom") { ui.scroll_to_cursor(Some(Align::BOTTOM)); } // schermafdruk van het onderste deel
                 });
             });
             ui.scope_builder(UiBuilder::new().max_rect(right), |ui| {
@@ -77,6 +89,8 @@ impl App {
         if self.cur_day.is_some() {
             card(ui, 22, |ui| self.sec_slots(ui));
             if !self.friends.is_empty() { card(ui, 22, |ui| self.sec_friends(ui)); }
+            let zones = self.zone_options();
+            if zones.len() > 1 { card(ui, 22, |ui| self.sec_zones(ui, &zones)); }
         }
     }
 
@@ -115,6 +129,7 @@ impl App {
             self.loc = id;
             self.day_sel.clear();
             self.slots.clear();
+            self.zone_sel.clear();
             self.cur_day = None;
             self.load_days(&ctx);
         }
@@ -253,6 +268,62 @@ impl App {
         }
     }
 
+    fn sec_zones(&mut self, ui: &mut Ui, zones: &[Zone]) {
+        let p = pal(ui.ctx());
+        ui.spacing_mut().item_spacing.y = 10.0;
+        let sel: Vec<i64> = self.zone_choice().iter().map(|z| z.id).collect();
+        let n = sel.len();
+        sec_head(ui, Icon::Target, "Voorkeur voor een zone?", &if n > 0 { format!("{n} van {MAX_ZONE_PREFS} gekozen") } else { "optioneel".into() });
+        para(ui, &format!("Klik tot {MAX_ZONE_PREFS} zones aan **in volgorde van voorkeur**. Blokmap zoekt eerst een plaats in je eerste keuze, dan in de volgende. Zijn ze allemaal vol, dan krijg je een plaats in een andere zone. Kies je niets, dan is elke zone goed."), 13.0, p.muted);
+        if n > 0 {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                let order: Vec<String> = sel.iter().filter_map(|id| zones.iter().find(|z| z.id == *id)).map(|z| z.name.clone()).collect();
+                para(ui, &format!("Jouw volgorde: **{}**", order.join(" → ")), 13.0, p.text);
+                if link(ui, "Wissen", 13.0).clicked() { self.zone_sel.clear(); }
+            });
+        }
+        let full = n >= MAX_ZONE_PREFS;
+        let gap = 10.0;
+        let (cols, w) = grid_cols(ui.available_width(), 138.0, gap);
+        let mut clicked: Option<i64> = None;
+        ui.spacing_mut().item_spacing.y = gap;
+        for row in zones.chunks(cols) {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for z in row {
+                    let rank = sel.iter().position(|id| *id == z.id);
+                    let (r, resp) = tile(ui, vec2(w, 52.0), rank.is_some(), full && rank.is_none());
+                    let op = if full && rank.is_none() { 0.5 } else { 1.0 };
+                    let c = pos2(r.left() + 25.0, r.center().y);
+                    match rank {
+                        Some(i) => {
+                            ui.painter().circle_filled(c, 12.0, p.accent);
+                            ui.painter().text(c, Align2::CENTER_CENTER, (i + 1).to_string(), bold(13.0), on_accent(&p));
+                        }
+                        None => { ui.painter().circle_stroke(c, 11.0, Stroke::new(1.5, mix(p.line, p.muted, 0.35).gamma_multiply(op))); }
+                    }
+                    let clip = Rect::from_min_max(pos2(r.left() + 46.0, r.top()), pos2(r.right() - 8.0, r.bottom()));
+                    let pt = ui.painter().with_clip_rect(clip);
+                    pt.text(pos2(clip.left(), r.center().y - 8.0), Align2::LEFT_CENTER, &z.name, sb(14.0), p.text.gamma_multiply(op));
+                    pt.text(pos2(clip.left(), r.center().y + 10.0), Align2::LEFT_CENTER, if z.seats == 1 { "1 plaats".to_string() } else { format!("{} plaatsen", z.seats) }, f(11.5), p.muted.gamma_multiply(op));
+                    if resp.clicked() { clicked = Some(z.id); }
+                }
+            });
+        }
+        if let Some(id) = clicked {
+            if sel.contains(&id) {
+                self.zone_sel.retain(|x| *x != id);
+            } else if full {
+                self.toast(format!("Je koos al {MAX_ZONE_PREFS} zones, het maximum. Klik er een weg om een andere te kiezen."));
+            } else {
+                // Wat niet (meer) te kiezen valt, telt niet mee in de volgorde.
+                self.zone_sel = sel;
+                self.zone_sel.push(id);
+            }
+        }
+    }
+
     fn plan_summary(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let p = pal(&ctx);
@@ -274,6 +345,8 @@ impl App {
                     sum_row(ui, Icon::Clock, "Blokken", &c.labels.join("  ·  "), &extra);
                     let fr: Vec<String> = self.friends.iter().filter(|f| self.friend_sel.contains(&f.id)).map(|f| f.name.clone()).collect();
                     if !fr.is_empty() { sum_row(ui, Icon::People, "Met", &fr.join(", "), ""); }
+                    let zc = self.zone_choice();
+                    if !zc.is_empty() { sum_row(ui, Icon::Target, if zc.len() == 1 { "Voorkeurzone" } else { "Voorkeurzones" }, &zc.iter().enumerate().map(|(i, z)| format!("{}. {}", i + 1, z.name)).collect::<Vec<_>>().join("  ·  "), "als er plaats is"); }
                     hline(ui);
                     egui::Frame::new().fill(p.accent_soft).corner_radius(egui::CornerRadius::same(12)).inner_margin(egui::Margin::symmetric(14, 11)).show(ui, |ui| {
                         ui.set_width(ui.available_width());
@@ -302,10 +375,11 @@ impl App {
         let days: Vec<String> = c.days.iter().map(|(d, _)| d.clone()).collect();
         let slots: Vec<i64> = self.slots.iter().copied().collect();
         let (fids, fnames): (Vec<String>, Vec<String>) = self.friends.iter().filter(|f| self.friend_sel.contains(&f.id)).map(|f| (f.id.clone(), f.name.clone())).unzip();
+        let (zids, znames): (Vec<i64>, Vec<String>) = self.zone_choice().into_iter().map(|z| (z.id, z.name)).unzip();
         let mode = self.mode;
         self.submit_err = None;
         self.submit_job = Some(Job::spawn(ctx, move || {
-            backend::save_config(loc, &days, &slots, &fids, &fnames)?;
+            backend::save_config(loc, &days, &slots, &fids, &fnames, &zids, &znames)?;
             match mode {
                 Mode::Auto => backend::schedule(),
                 Mode::Wait => backend::wait_here().map(|_| Scheduled::Now),

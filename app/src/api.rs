@@ -371,6 +371,54 @@ pub fn get_location(loc: i64) -> Res<Location> {
     loc_from(&r.data).ok_or_else(|| Fail::Other("Locatie niet gevonden.".into()))
 }
 
+/// Een zone (bv. een tafel) binnen een locatie. Je kan er bij het reserveren een voorkeur voor opgeven.
+#[derive(Clone, Serialize, Debug)]
+pub struct Zone {
+    pub id: i64,
+    pub name: String,
+    pub seats: i64,
+    #[serde(skip)] pub active_from: String,
+    #[serde(skip)] pub active_until: String,
+    #[serde(skip)] pub reservable_from: String,
+    #[serde(skip)] pub reservable_until: String,
+}
+/// Zoveel zones neemt Blokmap hoogstens aan als voorkeur.
+pub const MAX_ZONE_PREFS: usize = 6;
+impl Zone {
+    fn from(v: &Value) -> Option<Zone> {
+        let id = v.get("id")?.as_i64()?;
+        let n = v.get("name");
+        let name = ["nl", "en", "fr", "de"].iter().find_map(|l| n?.get(l)?.as_str().map(|x| x.trim()).filter(|x| !x.is_empty()))
+            .or_else(|| n?.as_str().map(|x| x.trim()).filter(|x| !x.is_empty()))
+            .map(|x| x.to_string()).unwrap_or_else(|| format!("Zone {id}"));
+        Some(Zone { id, name, seats: v.get("seatCount").and_then(|x| x.as_i64()).unwrap_or(0), active_from: s(v, "activeFrom"), active_until: s(v, "activeUntil"), reservable_from: s(v, "reservableFrom"), reservable_until: s(v, "reservableUntil") })
+    }
+    /// Kan je op die dag in deze zone reserveren? (Zelfde regel als de site: actief en reserveerbaar op die dag.)
+    pub fn usable_on(&self, day: &str) -> bool {
+        let before = |limit: &str| limit.is_empty() || day < limit;
+        self.active_from.as_str() <= day && before(&self.active_until) && !self.reservable_from.is_empty() && self.reservable_from.as_str() <= day && before(&self.reservable_until)
+    }
+}
+/// Alle zones van een locatie, op naam gesorteerd.
+pub fn get_zones(loc: i64) -> Res<Vec<Zone>> {
+    let r = get_public(&format!("/locations/{loc}/zones"))?;
+    let Some(a) = r.data.as_array() else { return other(format!("zones ophalen mislukt (HTTP {})", r.status)); };
+    let mut z: Vec<Zone> = a.iter().filter_map(Zone::from).collect();
+    z.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.id.cmp(&b.id)));
+    Ok(z)
+}
+/// De voorkeur zoals ze verstuurd mag worden: alleen zones die op die dag bestaan, zonder dubbels, hoogstens zes.
+/// Zonder zonelijst (niet kunnen ophalen) blijft de opgeslagen voorkeur staan.
+pub fn zone_prefs(wanted: &[i64], zones: Option<&[Zone]>, day: &str) -> Vec<i64> {
+    let mut out: Vec<i64> = Vec::new();
+    for id in wanted {
+        if out.contains(id) { continue; }
+        if zones.map(|all| all.iter().any(|z| z.id == *id && z.usable_on(day))).unwrap_or(true) { out.push(*id); }
+        if out.len() == MAX_ZONE_PREFS { break; }
+    }
+    out
+}
+
 #[derive(Clone, Serialize, Debug)]
 pub struct Friend { pub id: String, pub name: String }
 pub fn get_friends() -> Res<Vec<Friend>> {
@@ -513,6 +561,7 @@ pub fn parse_cookie_input(txt: &str) -> String {
         .collect::<Vec<_>>()
         .join("; ")
 }
-pub fn probe_body(slot_ids: &[i64], friend_ids: &[String]) -> Value {
-    json!({ "reservations": slot_ids.iter().map(|id| json!({ "openingTimeId": id })).collect::<Vec<_>>(), "friendIds": friend_ids })
+/// De aanvraag zoals de site ze zelf verstuurt. `zone_ids` is de voorkeur voor zones, in volgorde (leeg = elke zone is goed).
+pub fn probe_body(slot_ids: &[i64], friend_ids: &[String], zone_ids: &[i64]) -> Value {
+    json!({ "reservations": slot_ids.iter().map(|id| json!({ "openingTimeId": id })).collect::<Vec<_>>(), "friendIds": friend_ids, "zonePreferences": zone_ids })
 }

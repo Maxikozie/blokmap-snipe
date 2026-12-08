@@ -35,6 +35,9 @@ pub struct Cfg {
     #[serde(deserialize_with = "de_ids")]
     pub friend_ids: Vec<String>,
     pub friend_names: Vec<String>,
+    /// Voorkeur voor zones, in volgorde (leeg = elke zone is goed).
+    pub zone_ids: Vec<i64>,
+    pub zone_names: Vec<String>,
     pub reservable_from: String,
     pub waiting_room_sec: f64,
     #[serde(deserialize_with = "de_opt_id")]
@@ -276,6 +279,10 @@ struct SubmitRes { ok: bool, reason: Option<String>, refused: bool, sent: Vec<i6
 struct Run<'a> {
     cfg: &'a Cfg,
     tok: &'a AtomicBool,
+    /// De actuele zones van de locatie (None = niet kunnen ophalen).
+    zones: Option<Vec<api::Zone>>,
+    /// Blokmap wees een aanvraag met zonevoorkeur af: verder zonder.
+    no_zones: bool,
     slots: Vec<Slot>,
     by_id: HashMap<i64, Slot>,
     ids: HashSet<i64>,
@@ -312,6 +319,11 @@ impl Run<'_> {
         let (mut posts, mut unknown, mut net_err, mut busy, mut dup_blind, mut early) = (0, 0, 0i64, 0i64, 0, 0);
         let mut friends: Vec<String> = friend_ids.to_vec();
         let mut pending: Vec<i64> = want.to_vec();
+        // De zonevoorkeur gaat mee zoals de site ze verstuurt, maar mag een reservatie nooit tegenhouden.
+        let mut zones: Vec<i64> = match want.first() {
+            Some(id) if !self.no_zones => api::zone_prefs(&self.cfg.zone_ids, self.zones.as_deref(), self.day_of(*id)),
+            _ => vec![],
+        };
         while !pending.is_empty() && posts < 400 && now_ms() < deadline {
             if cancelled(self.tok) { return Err(Fail::Cancelled); }
             // Eén aanvraag gaat altijd over één dag, en alleen over een dag die gekozen is.
@@ -321,7 +333,7 @@ impl Run<'_> {
                 if !self.day_set.contains(d) || d != req_day { return Err(Fail::Stop("VEILIGHEID: blok op een andere dag — gestopt.".into())); }
             }
             let t0 = now_ms();
-            let r = match api::post(&format!("/locations/{}/reservations/{}", self.cfg.loc, self.me_id), api::probe_body(&pending, &friends), 30_000) {
+            let r = match api::post(&format!("/locations/{}/reservations/{}", self.cfg.loc, self.me_id), api::probe_body(&pending, &friends, &zones), 30_000) {
                 Ok(r) => r,
                 Err(e @ Fail::SessionExpired(_)) => return Err(e),
                 Err(e) => {
@@ -335,10 +347,11 @@ impl Run<'_> {
             posts += 1;
             let c = r.code().to_string();
             log(format!(
-                "POST {}{} blok(ken){}: HTTP {}{} ({} ms)",
+                "POST {}{} blok(ken){}{}: HTTP {}{} ({} ms)",
                 if self.multi { format!("{req_day} · ") } else { String::new() },
                 pending.len(),
                 if friends.is_empty() { String::new() } else { format!(" + {} vriend(en)", friends.len()) },
+                if zones.is_empty() { String::new() } else { format!(" + voorkeur voor {} zone(s)", zones.len()) },
                 r.status,
                 if c.is_empty() { String::new() } else { format!(" {c}") },
                 now_ms() - t0
@@ -441,6 +454,13 @@ impl Run<'_> {
                 }
                 return Ok(SubmitRes { ok: !sent.is_empty(), reason: Some(reason), refused: refused && sent.is_empty(), sent });
             }
+            // Elk ander "nee" dan volzet kan aan de zonevoorkeur liggen (zone verdwenen, regels veranderd): eerst nog eens zonder.
+            if !zones.is_empty() && !has(&c, &["Full"]) {
+                warn(format!("Blokmap aanvaardt de aanvraag met je zonevoorkeur niet ({}) — opnieuw zonder voorkeur", if c.is_empty() { format!("HTTP {}", r.status) } else { c.clone() }));
+                zones.clear();
+                self.no_zones = true;
+                continue;
+            }
             if has(&c, &["Full", "NotReservableAnymore", "Overlap", "TooShort", "TooLong", "Blacklist", "Acl", "Forbidden", "Disabled", "OutOfBounds"]) || r.status == 403 {
                 let m = r.data.get("message").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(|m| format!("— {m}")).unwrap_or_default();
                 error(format!("Blokmap weigert: {} {m}", if c.is_empty() { r.status.to_string() } else { c.clone() }));
@@ -530,7 +550,7 @@ fn engine_once(cfg: &Cfg, tok: &AtomicBool) -> Res<()> {
     with(|e| e.draw_at = Some(rf + (wr * 1000.0) as i64));
     if now_ms() > rf + 25 * 60_000 { return Err(Fail::Stop(format!("Het venster opende al om {} — te laat, gestopt.", fmt_time(rf)))); }
 
-    let mut run = Run { cfg, tok, slots, by_id, ids, day_set, multi, me_id: String::new(), off: Offset { offset: 0.0, lo: -400.0, hi: 400.0, n: 0, inconsistent: false }, rf, wr, fire_at: rf };
+    let mut run = Run { cfg, tok, zones: None, no_zones: false, slots, by_id, ids, day_set, multi, me_id: String::new(), off: Offset { offset: 0.0, lo: -400.0, hi: 400.0, n: 0, inconsistent: false }, rf, wr, fire_at: rf };
     run.show_results(&HashMap::new());
 
     // 3. Wachten tot 90 s voor de opening, dan verse sessie + klok
@@ -559,6 +579,21 @@ fn engine_once(cfg: &Cfg, tok: &AtomicBool) -> Res<()> {
         log(format!("klokverschil met Blokmap: {} ms (± {} ms) — versturen om {}", off.offset.round(), ((off.hi - off.lo) / 2.0).round(), fmt_time(rf)));
     } else {
         warn(format!("klokverschil met Blokmap niet kunnen meten — versturen om {} volgens de klok van je pc", fmt_time(rf)));
+    }
+
+    // De zones van nu: een voorkeur voor een zone die niet meer bestaat, wordt niet meegestuurd (mag het versturen nooit tegenhouden).
+    // Is het openingsuur al heel dichtbij, dan wordt er niet meer op gewacht.
+    run.zones = if cfg.zone_ids.is_empty() || now_ms() > rf - 15_000 { None } else {
+        match retry_net(|| api::get_zones(cfg.loc), tok, (rf - 15_000).min(now_ms() + 10_000), "Zones ophalen") {
+            Ok(z) => Some(z),
+            Err(Fail::Cancelled) => return Err(Fail::Cancelled),
+            Err(e) => { warn(format!("zones niet kunnen nakijken ({}) — je opgeslagen voorkeur wordt gebruikt", e.msg())); None }
+        }
+    };
+    if let Some(all) = &run.zones {
+        let gone: Vec<String> = cfg.zone_ids.iter().enumerate().filter(|(_, id)| !days.iter().any(|d| all.iter().any(|z| z.id == **id && z.usable_on(&d.day))))
+            .map(|(i, id)| cfg.zone_names.get(i).cloned().unwrap_or_else(|| id.to_string())).collect();
+        if !gone.is_empty() { warn(format!("voorkeurzone(s) bestaan niet meer en worden overgeslagen: {}", gone.join(", "))); }
     }
 
     // 4. Wat heb ik al? (mag het versturen nooit tegenhouden)

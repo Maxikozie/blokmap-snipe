@@ -6,7 +6,7 @@ mod status_view;
 mod theme;
 mod weblogin;
 
-use crate::api::{self, Friend, Location, Me, UpcomingDay};
+use crate::api::{self, Friend, Location, Me, UpcomingDay, Zone};
 use crate::backend::{self, Check, Plan, Scheduled, Session, AUTO};
 use crate::engine;
 use crate::util::*;
@@ -88,6 +88,10 @@ pub struct App {
     friends: Vec<Friend>,
     friends_job: Option<Job<Vec<Friend>>>,
     friends_loaded: bool,
+    zones: Vec<Zone>,
+    zones_job: Option<Job<(i64, Vec<Zone>)>>,
+    /// Voorkeur voor zones, in volgorde van aanklikken.
+    zone_sel: Vec<i64>,
     day_sel: BTreeSet<String>,
     cur_day: Option<String>,
     slots: BTreeSet<i64>,
@@ -128,7 +132,7 @@ impl App {
             view: View::Loading, boot: None, me: None, plan: Plan::default(), plan_job: None, toast: None,
             faq_open: debug.iter().any(|d| d == "faq"), faq_sel: 0, confirm_close: false, confirm_logout: false, logout_job: None,
             login_msg: None, web: None, web_failed: false, web_request: false, noext_open: false, alt_open: debug.iter().any(|d| d == "manual"), cookie_text: String::new(), manual_job: None, manual_msg: None, edge_mode: false, edge_reading: false,
-            loc: 70, locations: Vec::new(), loc_job: None, days: None, days_job: None, friends: Vec::new(), friends_job: None, friends_loaded: false,
+            loc: 70, locations: Vec::new(), loc_job: None, days: None, days_job: None, friends: Vec::new(), friends_job: None, friends_loaded: false, zones: Vec::new(), zones_job: None, zone_sel: Vec::new(),
             day_sel: BTreeSet::new(), cur_day: None, slots: BTreeSet::new(), friend_sel: BTreeSet::new(), mode: Mode::Auto, submit_job: None, submit_err: None, last_dismissed: false, last: None, last_read: None,
             check_job: None, checks: None, show_log: debug.iter().any(|d| d == "log"), confirm_cancel: false, cancel_job: None, last_plan_refresh: Instant::now(),
             debug, started: Instant::now(), shot_done: false, dbg_done: [false; 2], first_frame: true,
@@ -169,6 +173,9 @@ impl App {
         let loc = self.loc;
         self.days = None;
         self.days_job = Some(Job::spawn(ctx, move || (loc, api::get_upcoming_days(loc).map_err(|e| e.msg()))));
+        // De zones horen bij de locatie. Lukt het ophalen niet, dan is er gewoon geen zonekeuze.
+        self.zones.clear();
+        self.zones_job = Some(Job::spawn(ctx, move || (loc, api::get_zones(loc).unwrap_or_default())));
     }
     fn after_login(&mut self, ctx: &Context, me: Me) {
         self.toast(format!("Ingelogd als {}", me.name));
@@ -229,6 +236,17 @@ impl App {
                 }
                 self.days = Some(d);
                 self.sync_day();
+            }
+        }
+        if let Some((loc, z)) = take(&mut self.zones_job) {
+            if loc == self.loc {
+                self.zone_sel.retain(|id| z.iter().any(|x| x.id == *id));
+                // Je voorkeur van de vorige keer (zelfde locatie) staat al klaar.
+                if self.zone_sel.is_empty() {
+                    if let Some(c) = engine::load_config().filter(|c| c.loc == loc) { self.zone_sel = c.zone_ids.into_iter().filter(|id| z.iter().any(|x| x.id == *id)).collect(); }
+                }
+                if self.dbg("zones") && self.zone_sel.is_empty() { self.zone_sel = z.iter().filter(|x| x.active_until.is_empty()).take(2).map(|x| x.id).collect(); self.zone_sel.reverse(); }
+                self.zones = z;
             }
         }
         if let Some(f) = take(&mut self.friends_job) {
