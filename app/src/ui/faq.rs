@@ -49,7 +49,13 @@ const FAQ: &[(&str, &[&str])] = &[
         "Dat is een veiligheid. Je kan alleen dagen kiezen waarvan de reservatie nog moet openen. Zo kan de app nooit per ongeluk een dag reserveren die al open is.",
     ]),
     ("Windows zegt \"Windows heeft uw pc beveiligd\"", &[
-        "Dat komt omdat de app niet \"ondertekend\" is (dat kost geld). Klik op **Meer informatie** → **Toch uitvoeren**. Doe dit alleen als je de app van iemand kreeg die je vertrouwt.",
+        "Windows (SmartScreen) toont die melding bij apps die nog weinig mensen gedownload hebben. Klik op **Meer informatie** → **Toch uitvoeren**. Doe dit alleen met de exe van de officiële GitHub-pagina (github.com/Maxikozie/blokmap-snipe).",
+        "Meldt je virusscanner de app als gevaarlijk? Dat is een vals alarm dat vaker voorkomt bij kleine, nieuwe programma's. De exe wordt op GitHub gebouwd, rechtstreeks uit de openbare broncode. Bij elke release staat een SHA-256-controlegetal waarmee je kan nagaan dat je exe dezelfde is.",
+    ]),
+    ("Hoe krijg ik een nieuwe versie?", &[
+        "Bij het openen vraagt de app aan GitHub wat de nieuwste versie is. Daarbij wordt niets over jou verstuurd. Is er een nieuwere, dan staat bovenaan **Bijwerken naar …**. Klik erop: de app downloadt de nieuwe versie van GitHub, controleert ze met het controlegetal van de release, zet ze op dezelfde plaats en start opnieuw.",
+        "Je login, instellingen en planning blijven gewoon: de Windows-taak start dezelfde exe, die nu de nieuwe versie is. Tijdens een reservatie kan je niet bijwerken.",
+        "Lukt bijwerken niet (bv. omdat de exe in een map staat waar je niet mag schrijven), dan opent de releasepagina en download je de nieuwe exe zelf. Had je dan al een planning, open de nieuwe exe en plan opnieuw. Wil je niet dat de app zoekt? Zet het hieronder uit.",
     ]),
     ("Het is misgegaan. Wat nu?", &[
         "Open blokmap.com en reserveer meteen zelf; na de loting kan je vaak nog vrije plaatsen nemen. Bij \"Wat gebeurt er? → Details tonen\" zie je wat de app deed. Het volledige logboek staat in **%LOCALAPPDATA%\\BlokmapReserveren\\log.txt**.",
@@ -59,7 +65,7 @@ const FAQ: &[(&str, &[&str])] = &[
     ]),
 ];
 
-pub fn show(ctx: &Context, open: &mut bool, sel: &mut usize) {
+pub fn show(ctx: &Context, open: &mut bool, sel: &mut usize, update: Option<&str>) {
     let p = pal(ctx);
     let screen = ctx.content_rect();
     let w = (screen.width() - 64.0).min(720.0);
@@ -97,6 +103,18 @@ pub fn show(ctx: &Context, open: &mut bool, sel: &mut usize) {
                     }
                     if i + 1 < FAQ.len() { hline(ui); }
                 }
+            });
+            hline(ui);
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                text(ui, &format!("Versie {}", crate::update::short(crate::util::VERSION)), f(12.5), p.muted);
+                if let Some(v) = update { text(ui, &format!("· versie {v} is uit"), f(12.5), p.muted); }
+                if link(ui, "Wat is er nieuw?", 12.5).clicked() { crate::win::open_url("https://github.com/Maxikozie/blokmap-snipe/releases"); }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let on = crate::update::enabled();
+                    if link(ui, if on { "Niet meer zoeken naar nieuwe versies" } else { "Zoek bij het openen naar nieuwe versies" }, 12.5).clicked() { crate::update::set_enabled(!on); }
+                });
             });
         });
     if close || r.should_close() { *open = false; }

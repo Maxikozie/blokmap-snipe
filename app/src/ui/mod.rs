@@ -10,6 +10,7 @@ mod weblogin;
 use crate::api::{self, Friend, Location, Me, UpcomingDay, Zone};
 use crate::backend::{self, Check, Plan, Scheduled, Session, AUTO};
 use crate::engine;
+use crate::update;
 use crate::util::*;
 use crate::win;
 use egui::{pos2, vec2, Align, Color32, Context, Layout, Rect, Sense, Stroke, Ui, UiBuilder, ViewportCommand};
@@ -121,6 +122,10 @@ pub struct App {
     shot_done: bool,
     dbg_done: [bool; 3],
     first_frame: bool,
+    /// Nieuwere versie op GitHub, als die er is, en het installeren ervan.
+    update: Option<update::Update>,
+    update_job: Option<Job<Option<update::Update>>>,
+    install_job: Option<Job<Result<(), String>>>,
 }
 
 impl App {
@@ -142,8 +147,11 @@ impl App {
             day_sel: BTreeSet::new(), cur_day: None, slots: BTreeSet::new(), friend_sel: BTreeSet::new(), mode: Mode::Auto, submit_job: None, submit_err: None, last_dismissed: false, last: None, last_read: None,
             check_job: None, checks: None, show_log: debug.iter().any(|d| d == "log"), confirm_cancel: false, cancel_job: None, last_plan_refresh: Instant::now(),
             debug, started: Instant::now(), shot_done: false, dbg_done: [false; 3], first_frame: true,
+            update: None, update_job: None, install_job: None,
         };
         app.start_boot(&cc.egui_ctx);
+        app.update_job = Some(Job::spawn(&cc.egui_ctx, update::check));
+        if update::JUST_UPDATED.load(Ordering::SeqCst) { app.toast(format!("Bijgewerkt naar versie {}.", update::short(VERSION))); }
         app
     }
     fn dbg(&self, flag: &str) -> bool { self.debug.iter().any(|d| d == flag) }
@@ -286,6 +294,17 @@ impl App {
                 Err(e) => self.manual_msg = Some(e),
             }
         }
+        if let Some(u) = take(&mut self.update_job) {
+            if let (Some(u), true) = (&u, self.dbg("update")) { let u = u.clone(); self.install_job = Some(Job::spawn(ctx, move || update::install(&u))); }
+            self.update = u;
+        }
+        if let Some(r) = take(&mut self.install_job) {
+            match r {
+                // De nieuwe versie start al: deze stopt.
+                Ok(()) => crate::quit(),
+                Err(e) => { warn(format!("update mislukt: {e}")); self.toast(e); if !update::test_server() { win::open_url(update::RELEASES_URL); } }
+            }
+        }
         if let Some(c) = take(&mut self.check_job) { self.checks = Some((c, Instant::now())); }
         if self.checks.as_ref().map(|(_, t)| t.elapsed() > Duration::from_secs(600)).unwrap_or(false) { self.checks = None; }
         // Iemand anders (de test-aansturing) kan de login veranderd hebben.
@@ -399,6 +418,15 @@ impl App {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 if button(ui, "Hoe werkt het?", Btn::Ghost, false, true).clicked() { self.faq_open = true; }
+                if let Some(u) = self.update.clone() {
+                    let busy = self.install_job.is_some();
+                    let label = if busy { "Bijwerken…".to_string() } else { format!("Bijwerken naar {}", u.version) };
+                    let tip = "Downloadt de nieuwe versie van GitHub, controleert ze en start ze op dezelfde plaats. Je login, instellingen en planning blijven.";
+                    if button(ui, &label, Btn::Ghost, false, !busy).on_hover_text(tip).clicked() {
+                        if engine::running() { self.toast("Er loopt een reservatie. Werk bij als ze klaar is."); }
+                        else { self.install_job = Some(Job::spawn(ui.ctx(), move || update::install(&u))); }
+                    }
+                }
                 if let Some(me) = self.me.clone() {
                     if self.view != View::Login {
                         if button(ui, "Uitloggen", Btn::Ghost, false, true).clicked() {
@@ -424,7 +452,7 @@ impl App {
 
     fn overlays(&mut self, ctx: &Context) {
         let p = pal(ctx);
-        if self.faq_open { faq::show(ctx, &mut self.faq_open, &mut self.faq_sel); }
+        if self.faq_open { faq::show(ctx, &mut self.faq_open, &mut self.faq_sel, self.update.as_ref().map(|u| u.version.as_str())); }
         if self.plan_big { if self.view == View::Plan { self.plan_modal(ctx); } else { self.plan_big = false; } }
         if self.confirm_close {
             let mut choice = 0;

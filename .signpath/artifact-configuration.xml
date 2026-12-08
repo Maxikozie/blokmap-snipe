@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration for Blokmap Reserveren.
+  Paste this into the project's artifact configuration on app.signpath.io (slug "default").
+  The GitHub workflow uploads app/out/Blokmap.Reserveren.exe as a workflow artifact, which GitHub
+  stores as a ZIP, so the root is <zip-file>. Only this one exe is signed, and only if its
+  ProductName (set in app/build.rs) is "Blokmap Reserveren".
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="Blokmap.Reserveren.exe" product-name="Blokmap Reserveren">
+      <authenticode-sign/>
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

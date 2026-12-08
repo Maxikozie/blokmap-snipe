@@ -95,6 +95,14 @@ pub fn http(r: Req) -> Res<Resp> {
     Ok(Resp { status, data, text, date, retry_after, set_cookies })
 }
 
+/// Haalt een bestand binnen (volgt doorverwijzingen), hoogstens `limit` bytes. Alleen voor de updater.
+pub fn download(url: &str, limit: u64) -> Res<Vec<u8>> {
+    let mut res = agent().get(url).config().timeout_global(Some(Duration::from_secs(180))).max_redirects(10).build().call().map_err(net_err)?;
+    let status = res.status().as_u16();
+    if !(200..300).contains(&status) { return Err(Fail::Other(format!("download mislukt (HTTP {status})"))); }
+    res.body_mut().with_config().limit(limit).read_to_vec().map_err(net_err)
+}
+
 // ───────────────────────── cookies ─────────────────────────
 pub fn load_cookie() -> String {
     std::fs::read_to_string(Files::cookies()).map(|s| s.trim().to_string()).unwrap_or_default()

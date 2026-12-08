@@ -223,7 +223,7 @@ pub fn message_box(text: &str, warning: bool) {
 }
 /// Opent een link in de gewone browser. Alleen https en alleen bekende sites.
 pub fn open_url(url: &str) -> bool {
-    const OK_HOSTS: [&str; 3] = ["blokmap.com", "chromewebstore.google.com", "microsoftedge.microsoft.com"];
+    const OK_HOSTS: [&str; 4] = ["blokmap.com", "chromewebstore.google.com", "microsoftedge.microsoft.com", "github.com"];
     let Some(rest) = url.strip_prefix("https://") else { return false };
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
     if host.contains('@') || host.contains(':') || !OK_HOSTS.iter().any(|h| host == *h || host.ends_with(&format!(".{h}"))) { return false; }

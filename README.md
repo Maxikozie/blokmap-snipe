@@ -4,9 +4,11 @@ A small Windows app that books your [Blokmap](https://blokmap.com) study seat fo
 
 ## Download
 
-Get **`Blokmap.Reserveren.exe`** from the [latest release](../../releases/latest). It's one file of about 14 MB and there's nothing to install. Windows SmartScreen may warn you because the exe isn't signed: click *More info → Run anyway*.
+Get **`Blokmap.Reserveren.exe`** from the [latest release](../../releases/latest). It's one file of about 14 MB and there's nothing to install. Windows SmartScreen may warn you about a new app that few people have downloaded yet: click *More info → Run anyway*. Only do that with the exe from this page.
 
-The older Node version (v1.2, 92 MB, opens in an Edge window) is still on the [releases page](../../releases).
+Each release also has a `SHA256SUMS.txt`. To check your download, run `Get-FileHash Blokmap.Reserveren.exe` in PowerShell and compare the hash. If your antivirus flags the exe, it's a false positive: the exe is built on GitHub straight from this source, and you can [report it](https://www.microsoft.com/en-us/wdsi/filesubmission) or open an issue.
+
+**Updating.** From v2.4 on, the app tells you when a new version is out (*Bijwerken naar …* in the top bar). One click downloads it, checks it and restarts; your login and scheduled plan stay. See the [changelog](CHANGELOG.md) for what changed in each version. The older Node version (v1.2, 92 MB, opens in an Edge window) is still on the [releases page](../../releases).
 
 ## How it works
 
@@ -15,7 +17,7 @@ The older Node version (v1.2, 92 MB, opens in an Edge window) is still on the [r
 3. Choose **Automatisch**. The app adds a Windows scheduled task that wakes the PC and starts it just before booking opens, plus a few backup starts. Or choose **In dit venster wachten** and leave the window open.
 4. Click **Test of alles klaar staat** to check that everything is ready.
 
-At opening time the app sends one request per day and keeps track of the waiting room and the lottery. If a slot is rejected, it tries once more. Your zone preference travels with each request the way the site sends it; if Blokmap refuses it, the app asks again without one. Your login and settings stay on your own PC in `%LOCALAPPDATA%\BlokmapReserveren`.
+At opening time the app sends one request per day and keeps track of the waiting room and the lottery. If a slot is rejected, it tries once more. Your zone preference travels with each request the way the site sends it; if Blokmap refuses it, the app asks again without one. Your login and settings stay on your own PC in `%LOCALAPPDATA%\BlokmapReserveren`. Besides blokmap.com, the app only contacts GitHub, to see whether a newer version exists (you can turn that off under *Hoe werkt het?*).
 
 If Google or Microsoft refuse to sign you in inside the app, open **Lukt het niet?** on the login screen: you can log in through a separate Edge window or paste your cookies by hand.
 
@@ -35,8 +37,23 @@ cargo build --release             # writes target\release\blokmap-reserveren.exe
 cargo build                       # debug build, used by the tests by default
 node test/run-test.cjs simple     # booking engine against the mock
 node test/ui-test.cjs             # the real window from login to result
+node test/update-test.cjs         # the updater against a fake GitHub release
 ```
 
-Set `APP_EXE` to test another exe. The source is in `app/src`: `engine.rs` is the booking engine, `api.rs` the Blokmap client, `win.rs` the scheduled task and keep-awake, and `ui/` the window (egui).
+Set `APP_EXE` to test another exe. The source is in `app/src`: `engine.rs` is the booking engine, `api.rs` the Blokmap client, `win.rs` the scheduled task and keep-awake, `update.rs` the version check and updater, and `ui/` the window (egui).
+
+## Releasing
+
+1. Bump `version` in `app/Cargo.toml` and add a `## [X.Y] - date` section to [CHANGELOG.md](CHANGELOG.md).
+2. Commit, then publish a GitHub release tagged `vX.Y` **as a pre-release**, with the changelog section as its notes.
+3. The [`Release bouwen`](.github/workflows/release.yml) workflow checks the version and changelog, runs the tests, builds the exe, signs it (once SignPath is set up), attaches the exe and `SHA256SUMS.txt`, and marks the release as latest. Only then do existing apps offer the update.
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). See the [code signing policy](CODE_SIGNING_POLICY.md) for who can sign, what gets signed and what the app sends over the network. *(Signing starts once the SignPath application is approved; until then releases are unsigned.)*
+
+## License
+
+[MIT](LICENSE)
 
 *Not affiliated with Blokmap. Only book seats you'll actually use: a no-show earns you a strike.*

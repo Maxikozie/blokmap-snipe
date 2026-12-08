@@ -1,6 +1,10 @@
-# Bouwt Blokmap Reserveren op GitHub en hangt de exe aan de release.
+# Bouwt Blokmap Reserveren op GitHub en hangt de exe (+ SHA256SUMS.txt) aan de release.
 # Publiceer een release als pre-release (tag vX.Y); als de exe eraan hangt, wordt ze de nieuwste release.
 # Met "Run workflow" (handmatig) krijg je de exe als download bij de run, zonder release.
+#
+# Ondertekenen (SignPath): staat uit tot de repo-variabele SIGNPATH_ORGANIZATION_ID en het geheim
+# SIGNPATH_API_TOKEN bestaan. Daarna wordt elke release ondertekend; de run wacht tot de approver
+# de aanvraag op app.signpath.io goedkeurt (zie CODE_SIGNING_POLICY.md).
 name: Release bouwen
 
 on:
@@ -10,6 +14,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   build:
@@ -36,22 +41,73 @@ jobs:
             echo "::error::Cargo.toml heeft versie $v, maar de release is $GITHUB_REF_NAME"
             exit 1
           fi
+          if ! grep -q "^## \[$tag\]" ../CHANGELOG.md; then
+            echo "::error::CHANGELOG.md heeft geen kopje '## [$tag]'"
+            exit 1
+          fi
+
+      - name: Testen
+        run: cargo test --release --locked
 
       - name: Bouwen
         run: cargo build --release --locked
 
       - name: Hernoemen
-        run: cp target/release/blokmap-reserveren.exe Blokmap.Reserveren.exe
+        run: |
+          mkdir -p out
+          cp target/release/blokmap-reserveren.exe out/Blokmap.Reserveren.exe
+
+      - name: Niet-ondertekende exe bewaren
+        id: unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: Blokmap.Reserveren-unsigned
+          path: app/out/Blokmap.Reserveren.exe
+
+      - name: Ondertekenen (SignPath)
+        if: github.event_name == 'release' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'blokmap-snipe' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIG_SLUG || 'default' }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          # De approver moet elke release met de hand goedkeuren: geef daar een uur voor.
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: app/signed
+
+      - name: Ondertekende exe nemen
+        if: github.event_name == 'release' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        run: |
+          f=$(find signed -iname 'Blokmap.Reserveren.exe' | head -1)
+          if [[ -z "$f" ]]; then echo "::error::geen ondertekende exe ontvangen"; exit 1; fi
+          cp "$f" out/Blokmap.Reserveren.exe
+          powershell -NoProfile -Command "\$s = Get-AuthenticodeSignature 'out/Blokmap.Reserveren.exe'; Write-Host \$s.Status \$s.SignerCertificate.Subject; if (\$s.Status -ne 'Valid') { exit 1 }"
+
+      - name: Controlegetal
+        run: |
+          cd out
+          sha256sum Blokmap.Reserveren.exe > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          echo "### SHA-256" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cat SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:
           name: Blokmap.Reserveren
-          path: app/Blokmap.Reserveren.exe
+          path: |
+            app/out/Blokmap.Reserveren.exe
+            app/out/SHA256SUMS.txt
 
       - name: Aan de release hangen
         if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload "$GITHUB_REF_NAME" Blokmap.Reserveren.exe --clobber
+          gh release upload "$GITHUB_REF_NAME" out/Blokmap.Reserveren.exe out/SHA256SUMS.txt --clobber
           gh release edit "$GITHUB_REF_NAME" --prerelease=false --latest

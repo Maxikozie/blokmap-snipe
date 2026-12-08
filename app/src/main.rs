@@ -7,6 +7,7 @@ mod engine;
 mod ipc;
 mod login;
 mod ui;
+mod update;
 mod util;
 mod win;
 
@@ -65,7 +66,16 @@ fn main() {
         win::run_awake_helper(until);
     }
 
-    let Some(server) = ipc::acquire() else {
+    let mut acquired = ipc::acquire();
+    if acquired.is_none() && has("--after-update") {
+        // De oude versie sluit nog af: even wachten tot ze het slot loslaat.
+        for _ in 0..40 {
+            sleep_ms(250);
+            acquired = ipc::acquire();
+            if acquired.is_some() { break; }
+        }
+    }
+    let Some(server) = acquired else {
         // Er draait al een app: geef de opdracht door (geduldig, ze kan even bezig zijn) en stop zelf.
         let mut alive = false;
         for _ in 0..15 {
@@ -89,8 +99,11 @@ fn main() {
         return;
     };
     server.serve(backend::dispatch);
+    // De vorige exe na een update opruimen (de oude app is net gestopt; Windows laat het bestand soms pas even later los).
+    std::thread::spawn(|| for _ in 0..20 { if update::cleanup() { break; } sleep_ms(500); });
     let _ = write_atomic(&Files::instance(), &json!({ "pipe": ipc::pipe_name(), "pid": std::process::id() }).to_string());
-    log(format!("app gestart{} — v{VERSION}", if auto { " (automatisch)" } else { "" }));
+    log(format!("app gestart{} — v{VERSION}", if auto { " (automatisch)" } else if has("--after-update") { " (na update)" } else { "" }));
+    if has("--after-update") { update::JUST_UPDATED.store(true, Ordering::SeqCst); }
     engine::set_on_done(on_engine_done);
 
     if auto {

@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const VERSION: &str = "2.3";
+/// Uit Cargo.toml, zodat de exe, het logboek en de release altijd hetzelfde nummer dragen.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 // ───────────────────────── fouten ─────────────────────────
 #[derive(Debug, Clone)]
