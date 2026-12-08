@@ -5,7 +5,7 @@ use crate::backend;
 use crate::engine::{self, Cfg, SavedResult, SlotResult};
 use crate::util::*;
 use crate::win;
-use egui::{pos2, vec2, Align, Align2, Layout, Sense, Stroke, Ui};
+use egui::{pos2, vec2, Align, Align2, Color32, Layout, Margin, Sense, Stroke, Ui};
 use std::time::Duration;
 
 /// De dag(en) van een keuze als tekst: één dag voluit, meerdere dagen kort.
@@ -35,33 +35,23 @@ pub(super) fn results_list(ui: &mut Ui, results: &[SlotResult], none: (&'static 
     days.dedup();
     let multi = days.len() > 1;
     let mut prev = "";
-    egui::Frame::new().fill(p.surface2).stroke(Stroke::new(1.0, p.line)).corner_radius(egui::CornerRadius::same(12)).inner_margin(egui::Margin::symmetric(14, 8)).show(ui, |ui| {
-        ui.set_width(ui.available_width());
+    inner_frame(ui, Margin::symmetric(12, 2), false, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         for (i, r) in results.iter().enumerate() {
             if multi && r.day != prev {
-                ui.add_space(if i == 0 { 4.0 } else { 10.0 });
-                text(ui, &fmt_day_long(&r.day), sb(12.5), p.muted);
-                ui.add_space(2.0);
+                if i > 0 { hline(ui); }
+                ui.add_space(10.0);
+                eyebrow(ui, &fmt_day_long(&r.day));
+                ui.add_space(4.0);
             } else if i > 0 {
                 hline(ui);
             }
             prev = &r.day;
             let (t, k) = state_text(r.state.as_deref(), none);
-            let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::hover());
+            let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::hover());
             let pt = ui.painter();
-            pt.text(pos2(row.left(), row.center().y), Align2::LEFT_CENTER, &r.label, sb(14.0), p.text);
-            let (bg, fg) = match k {
-                Some(Kind::Ok) => (p.ok_soft, p.ok),
-                Some(Kind::Bad) => (p.bad_soft, p.bad),
-                Some(Kind::Info) => (p.info_soft, p.info),
-                Some(Kind::Warn) => (p.warn_soft, p.warn),
-                None => (p.line, p.muted),
-            };
-            let g = pt.layout_no_wrap(t.to_owned(), sb(12.0), fg);
-            let br = egui::Rect::from_min_size(pos2(row.left() + 118.0, row.center().y - (g.size().y + 7.0) / 2.0), g.size() + vec2(18.0, 7.0));
-            pt.rect_filled(br, br.height() / 2.0, bg);
-            pt.galley(br.center() - g.size() / 2.0, g, fg);
+            pt.text(pos2(row.left(), row.center().y), Align2::LEFT_CENTER, &r.label, sb(13.5), p.text);
+            status_at(pt, pos2(row.left() + 132.0, row.center().y), t, k, &p);
             let mut place = r.zone.clone().unwrap_or_default();
             if let Some(s) = r.seat_text() { if !place.is_empty() { place.push_str(" · "); } place.push_str(&format!("plaats {s}")); }
             if !place.is_empty() { pt.text(pos2(row.right(), row.center().y), Align2::RIGHT_CENTER, place, f(13.0), p.muted); }
@@ -69,6 +59,25 @@ pub(super) fn results_list(ui: &mut Ui, results: &[SlotResult], none: (&'static 
     });
 }
 fn pad2(n: i64) -> String { format!("{n:02}") }
+/// Het grote getal (aftelklok of telling), in vaste breedte zodat het niet verspringt.
+fn big_num(ui: &mut Ui, s: &str, size: f32, color: Color32) {
+    // Cijfers van vaste breedte, anders verspringt de klok bij elke tik. De dubbele punt en de schuine streep krijgen minder plaats.
+    let lay = |c: char| ui.painter().layout_no_wrap(c.to_string(), mono(size), color);
+    let track = -size * 0.05;
+    let cells: Vec<_> = s.chars().map(|c| { let g = lay(c); let w = g.size().x * if c.is_ascii_digit() { 1.0 } else { 0.62 }; (g, w) }).collect();
+    let total = cells.iter().map(|(_, w)| w + track).sum::<f32>() - track;
+    let h = cells.first().map(|(g, _)| g.size().y).unwrap_or(size);
+    let (rect, _) = ui.allocate_exact_size(vec2(total.max(0.0), h), Sense::hover());
+    let mut x = rect.left();
+    for (g, w) in cells {
+        ui.painter().galley(pos2(x + (w - g.size().x) / 2.0, rect.top()), g, color);
+        x += w + track;
+    }
+}
+/// Toestand van een telling: alles gelukt, een deel, of niets.
+fn tally_kind(ok: usize, wait: usize, total: usize) -> Kind {
+    if ok == total { Kind::Ok } else if ok > 0 || wait > 0 { Kind::Warn } else { Kind::Bad }
+}
 
 impl App {
     pub(super) fn view_status(&mut self, ui: &mut Ui) {
@@ -83,7 +92,7 @@ impl App {
                 return;
             }
             if self.plan_job.is_none() && self.last_plan_refresh.elapsed() > Duration::from_millis(800) { self.refresh_plan(&ctx); }
-            spinner_at(ui, ui.max_rect().center(), 34.0, p.accent, p.accent_soft);
+            spinner_at(ui, ui.max_rect().center(), 28.0, p.accent, p.line);
             return;
         }
         if scheduled && self.plan_job.is_none() && self.last_plan_refresh.elapsed() > Duration::from_secs(60) { self.refresh_plan(&ctx); }
@@ -101,16 +110,16 @@ impl App {
             ui.spacing_mut().item_spacing.y = 16.0;
             // ── de grote klok ──
             let mut relogin = false;
-            card(ui, 30, |ui| {
-                ui.vertical_centered(|ui| {
-                    ui.spacing_mut().item_spacing.y = 6.0;
-                    let label = |ui: &mut Ui, s: &str| { text(ui, &s.to_uppercase(), sb(12.0), p.muted); };
+            card(ui, 24, |ui| {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    let label = |ui: &mut Ui, s: &str| { eyebrow(ui, s); };
                     if ph == "done" {
                         let ok = e.results.iter().filter(|r| matches!(r.state.as_deref(), Some("Created" | "Present"))).count();
                         let wait = e.results.iter().filter(|r| matches!(r.state.as_deref(), Some("Queued" | "Pending"))).count();
                         label(ui, "Klaar");
-                        text(ui, &format!("{ok}/{}", e.results.len()), bold(62.0), if ok > 0 { p.ok } else if wait > 0 { p.text } else { p.bad });
-                        text(ui, &format!("blokken gereserveerd{}", if wait > 0 { format!(" · {wait} nog in behandeling bij Blokmap") } else { String::new() }), f(15.0), p.muted);
+                        big_num(ui, &format!("{ok}/{}", e.results.len()), 56.0, p.text);
+                        badge(ui, &format!("blokken gereserveerd{}", if wait > 0 { format!(" · {wait} nog in behandeling bij Blokmap") } else { String::new() }), Some(tally_kind(ok, wait, e.results.len())));
                     } else if ph == "error" {
                         let err = e.error.clone().unwrap_or_else(|| "Onbekende fout".into());
                         label(ui, "Er ging iets mis");
@@ -124,28 +133,29 @@ impl App {
                     } else if left > 0 {
                         label(ui, if matches!(ph, "armed" | "preparing") { "Bijna! Reservatie vertrekt over" } else { "Reservatie vertrekt over" });
                         let (h, m, s) = (left / 3_600_000, left / 60_000 % 60, left / 1000 % 60);
-                        text(ui, &if h > 0 { format!("{h}:{}:{}", pad2(m), pad2(s)) } else { format!("{}:{}", pad2(m), pad2(s)) }, bold(62.0), p.text);
-                        text(ui, &fmt_when(rf), f(15.0), p.muted);
+                        big_num(ui, &if h > 0 { format!("{h}:{}:{}", pad2(m), pad2(s)) } else { format!("{}:{}", pad2(m), pad2(s)) }, 56.0, p.text);
+                        text(ui, &fmt_when(rf), f(14.0), p.muted);
                     } else if ph == "queued" && draw_at > now {
                         let l2 = draw_at - now;
                         label(ui, "In de wachtrij — loting over");
-                        text(ui, &format!("{}:{}", pad2(l2 / 60_000), pad2(l2 / 1000 % 60)), bold(62.0), p.info);
-                        text(ui, &format!("Blokmap verdeelt de plaatsen om {}", fmt_hm(draw_at)), f(15.0), p.muted);
+                        big_num(ui, &format!("{}:{}", pad2(l2 / 60_000), pad2(l2 / 1000 % 60)), 56.0, p.text);
+                        text(ui, &format!("Blokmap verdeelt de plaatsen om {}", fmt_hm(draw_at)), f(14.0), p.muted);
                     } else {
                         label(ui, "Bezig");
-                        ui.add_space(12.0);
-                        spinner(ui, 40.0);
                         ui.add_space(10.0);
-                        text(ui, if ph == "firing" { "Reservatie wordt verstuurd…" } else { "Blokmap verwerkt je reservatie…" }, f(15.0), p.muted);
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 12.0;
+                            spinner(ui, 22.0);
+                            text(ui, if ph == "firing" { "Reservatie wordt verstuurd…" } else { "Blokmap verwerkt je reservatie…" }, bold(18.0), p.text);
+                        });
+                        ui.add_space(6.0);
                     }
                     if let Some(c) = &cfg {
+                        ui.add_space(12.0);
+                        hline(ui);
                         ui.add_space(8.0);
                         let n = c.days().iter().map(|d| d.slot_ids.len()).sum::<usize>();
-                        ui.scope(|ui| {
-                            ui.spacing_mut().item_spacing.x = 8.0;
-                            let line = format!("{}  ·  {}  ·  {} {}", c.loc_name, cfg_days_text(c), n, if n == 1 { "blok" } else { "blokken" });
-                            badge(ui, &line, None);
-                        });
+                        para(ui, &format!("{}  ·  {}  ·  {} {}", c.loc_name, cfg_days_text(c), n, if n == 1 { "blok" } else { "blokken" }), 13.5, p.muted);
                     }
                 });
             });
@@ -162,51 +172,46 @@ impl App {
                 ("Loting".into(), format!("Om {} verdeelt Blokmap de plaatsen onder iedereen in de wachtrij", fmt_hm(draw_at))),
                 ("Resultaat".into(), "Je ziet hier per blok of het gelukt is".into()),
             ];
-            card(ui, 24, |ui| {
+            card(ui, 20, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let mut dots: Vec<egui::Pos2> = Vec::new();
                 for (i, (title, sub)) in steps.iter().enumerate() {
                     let done = idx > i as i32 || ph == "done";
                     let cur = idx == i as i32 && !done;
                     ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = 14.0;
-                        let (r, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
+                        ui.spacing_mut().item_spacing.x = 12.0;
+                        let (r, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
                         dots.push(r.center());
                         let pt = ui.painter();
                         if done {
-                            pt.circle_filled(r.center(), 13.0, p.ok);
-                            icon(pt, r.shrink(7.5), Icon::Check, p.surface, 2.2);
+                            pt.circle_filled(r.center(), 9.0, p.accent);
+                            icon(pt, r.shrink(5.5), Icon::Check, on_accent(&p), 1.6);
                         } else if cur {
-                            let t = (ui.input(|i| i.time) * 2.2).sin() as f32 * 0.5 + 0.5;
-                            pt.circle_filled(r.center(), 13.0 + 4.0 * t, p.accent.gamma_multiply(0.16 * (1.0 - t * 0.5)));
-                            pt.circle_filled(r.center(), 13.0, p.accent);
-                            pt.text(r.center(), Align2::CENTER_CENTER, (i + 1).to_string(), sb(13.0), on_accent(&p));
+                            pt.circle_stroke(r.center(), 8.5, Stroke::new(1.5, p.accent));
+                            pt.circle_filled(r.center(), 3.5, p.accent);
                         } else {
-                            pt.circle_filled(r.center(), 13.0, p.surface2);
-                            pt.circle_stroke(r.center(), 12.5, Stroke::new(1.0, p.line));
-                            pt.text(r.center(), Align2::CENTER_CENTER, (i + 1).to_string(), sb(13.0), p.muted);
+                            pt.circle_stroke(r.center(), 8.5, Stroke::new(1.0, p.line2));
                         }
                         ui.vertical(|ui| {
                             ui.set_width(ui.available_width());
                             ui.spacing_mut().item_spacing.y = 1.0;
-                            ui.add_space(3.0);
-                            text(ui, title, sb(14.5), if done || cur { p.text } else { p.muted });
+                            text(ui, title, sb(14.0), if done || cur { p.text } else { p.muted });
                             para(ui, sub, 13.0, p.muted);
-                            ui.add_space(if i + 1 < steps.len() { 16.0 } else { 0.0 });
+                            ui.add_space(if i + 1 < steps.len() { 14.0 } else { 0.0 });
                         });
                     });
                 }
                 for (i, w) in dots.windows(2).enumerate() {
                     let done = idx > i as i32 || ph == "done";
-                    ui.painter().line_segment([pos2(w[0].x, w[0].y + 17.0), pos2(w[1].x, w[1].y - 17.0)], Stroke::new(2.0, if done { p.ok } else { p.line }));
+                    ui.painter().line_segment([pos2(w[0].x, w[0].y + 13.0), pos2(w[1].x, w[1].y - 13.0)], Stroke::new(1.0, if done { p.accent } else { p.line2 }));
                 }
             });
 
             // ── per blok ──
             if !e.results.is_empty() {
-                card(ui, 22, |ui| {
+                card(ui, 20, |ui| {
                     ui.spacing_mut().item_spacing.y = 10.0;
-                    sec_head(ui, Icon::Clock, "Per blok", "");
+                    sec_head(ui, "Per blok", "");
                     results_list(ui, &e.results, ("Nog niet verstuurd", None));
                     if ph == "done" {
                         note(ui, Kind::Info, "Check je reservatie op blokmap.com. Inchecken doe je door de **QR-code op je tafel** te scannen, vanaf 5 minuten vóór tot 30 minuten na de start van je blok. Kan je niet komen? **Annuleer op tijd**, anders krijg je een strike.");
@@ -216,19 +221,18 @@ impl App {
 
             // ── controle + knoppen ──
             let finished = matches!(ph, "done" | "error");
-            card(ui, 22, |ui| {
+            card(ui, 20, |ui| {
                 ui.spacing_mut().item_spacing.y = 10.0;
                 if !finished {
-                    sec_head(ui, Icon::Check, "Staat alles klaar?", "");
+                    sec_head(ui, "Staat alles klaar?", "");
                     para(ui, "De app kijkt je login, je blokken, de klok en je pc na, en doet een proefaanvraag die Blokmap nog weigert omdat de reservatie niet open is.", 13.0, p.muted);
                     if let Some((checks, _)) = &self.checks {
-                        egui::Frame::new().fill(p.surface2).stroke(Stroke::new(1.0, p.line)).corner_radius(egui::CornerRadius::same(12)).inner_margin(egui::Margin::symmetric(14, 12)).show(ui, |ui| {
-                            ui.set_width(ui.available_width());
+                        inner_frame(ui, Margin::symmetric(12, 12), false, |ui| {
                             ui.spacing_mut().item_spacing.y = 8.0;
                             for c in checks {
                                 ui.horizontal_top(|ui| {
                                     ui.spacing_mut().item_spacing.x = 10.0;
-                                    ui.vertical(|ui| { ui.add_space(2.0); icon_ui(ui, 16.0, if c.ok { Icon::Check } else { Icon::Cross }, if c.ok { p.ok } else { p.bad }); });
+                                    ui.vertical(|ui| { ui.add_space(3.0); icon_ui(ui, 14.0, if c.ok { Icon::Check } else { Icon::Cross }, if c.ok { p.ok } else { p.bad }); });
                                     ui.vertical(|ui| { ui.set_width(ui.available_width()); para(ui, &c.text, 13.5, p.text); });
                                 });
                             }
@@ -257,18 +261,17 @@ impl App {
             });
 
             // ── logboek ──
-            card(ui, 22, |ui| {
+            card(ui, 20, |ui| {
                 ui.spacing_mut().item_spacing.y = 10.0;
                 ui.horizontal(|ui| {
-                    text(ui, "Wat gebeurt er?", sb(16.0), p.text);
+                    text(ui, "Wat gebeurt er?", bold(15.0), p.text);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if button(ui, if self.show_log { "Details verbergen" } else { "Details tonen" }, Btn::Ghost, false, true).clicked() { self.show_log = !self.show_log; }
                         if self.show_log && link(ui, "Map met logboek openen", 13.0).clicked() { win::open_data_dir(); }
                     });
                 });
                 if self.show_log {
-                    egui::Frame::new().fill(p.surface2).stroke(Stroke::new(1.0, p.line)).corner_radius(egui::CornerRadius::same(10)).inner_margin(egui::Margin::same(12)).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
+                    inner_frame(ui, Margin::same(12), true, |ui| {
                         egui::ScrollArea::vertical().id_salt("log").max_height(230.0).auto_shrink([false, true]).stick_to_bottom(true).show(ui, |ui| {
                             ui.spacing_mut().item_spacing.y = 3.0;
                             let lines = log_tail(120);
@@ -290,14 +293,18 @@ impl App {
     fn result_only(&mut self, ui: &mut Ui, last: &SavedResult) {
         let ctx = ui.ctx().clone();
         let p = pal(&ctx);
-        card(ui, 28, |ui| {
+        card(ui, 24, |ui| {
             ui.spacing_mut().item_spacing.y = 12.0;
-            ui.vertical_centered(|ui| {
-                ui.spacing_mut().item_spacing.y = 6.0;
-                text(ui, "LAATSTE RESERVATIE", sb(12.0), p.muted);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                eyebrow(ui, "Laatste reservatie");
                 let ok = last.results.iter().filter(|r| matches!(r.state.as_deref(), Some("Created" | "Present"))).count();
-                if !last.results.is_empty() { text(ui, &format!("{ok}/{}", last.results.len()), bold(54.0), if ok > 0 { p.ok } else { p.bad }); }
-                para(ui, &format!("{} · {} · afgewerkt om {}", last.cfg.loc_name, cfg_days_text(&last.cfg), fmt_hm(last.at)), 14.5, p.muted);
+                if !last.results.is_empty() {
+                    big_num(ui, &format!("{ok}/{}", last.results.len()), 48.0, p.text);
+                    badge(ui, "blokken gereserveerd", Some(tally_kind(ok, 0, last.results.len())));
+                    ui.add_space(4.0);
+                }
+                para(ui, &format!("{} · {} · afgewerkt om {}", last.cfg.loc_name, cfg_days_text(&last.cfg), fmt_hm(last.at)), 13.5, p.muted);
             });
             if let Some(e) = &last.error { note(ui, Kind::Bad, e); }
             if !last.results.is_empty() { results_list(ui, &last.results, ("Niet gelukt", Some(Kind::Bad))); }

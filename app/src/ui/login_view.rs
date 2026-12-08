@@ -4,7 +4,7 @@ use super::{page, App, Job};
 use crate::api;
 use crate::login;
 use crate::win;
-use egui::{pos2, vec2, Align, Align2, Layout, Rect, Sense, Stroke, Ui, UiBuilder};
+use egui::{pos2, vec2, Align, Align2, Layout, Margin, Rect, Stroke, Ui, UiBuilder};
 use std::sync::OnceLock;
 
 const BAR_H: f32 = 52.0;
@@ -25,7 +25,7 @@ impl App {
     pub(super) fn view_login(&mut self, ui: &mut Ui, body: Rect) -> Option<Rect> {
         if self.web.is_some() { return self.login_web(ui, body); }
         if self.edge_mode { page(ui, 640.0, |ui| self.login_edge(ui)); return None; }
-        page(ui, 720.0, |ui| self.login_home(ui));
+        page(ui, 600.0, |ui| self.login_home(ui));
         None
     }
 
@@ -33,7 +33,7 @@ impl App {
         let p = pal(ui.ctx());
         let bar = Rect::from_min_max(body.min, pos2(body.right(), body.top() + BAR_H));
         let area = web_area(body);
-        ui.painter().rect_filled(bar, 0.0, p.surface2);
+        ui.painter().rect_filled(bar, 0.0, p.bg);
         ui.painter().line_segment([bar.left_bottom(), bar.right_bottom()], Stroke::new(1.0, p.line));
         let (url, loading, busy) = match self.web.as_ref() { Some(w) => (w.url(), w.loading(), w.busy()), None => return None };
         let (mut back, mut restart) = (false, false);
@@ -43,8 +43,8 @@ impl App {
             ui.add_space(6.0);
             let (secure, host) = split_url(&url);
             if !host.is_empty() && !busy {
-                icon_ui(ui, 15.0, Icon::Lock, if secure { p.ok } else { p.warn });
-                text(ui, &host, sb(13.5), p.text);
+                icon_ui(ui, 14.0, Icon::Lock, if secure { p.muted } else { p.warn });
+                text(ui, &host, mono(13.0), p.text);
                 if loading { ui.add_space(2.0); spinner(ui, 14.0); }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -53,8 +53,8 @@ impl App {
             });
         });
         ui.painter().rect_filled(area, 0.0, p.surface);
-        spinner_at(ui, area.center() - vec2(0.0, 20.0), 34.0, p.accent, p.accent_soft);
-        ui.painter().text(area.center() + vec2(0.0, 24.0), Align2::CENTER_CENTER, if busy { "Je login overnemen…" } else { "Blokmap laden…" }, sb(15.0), p.text);
+        spinner_at(ui, area.center() - vec2(0.0, 18.0), 24.0, p.accent, p.line);
+        ui.painter().text(area.center() + vec2(0.0, 18.0), Align2::CENTER_CENTER, if busy { "Je login overnemen…" } else { "Blokmap laden…" }, f(14.0), p.muted);
         if back { self.web = None; return None; }
         if restart { if let Some(w) = self.web.as_ref() { w.restart(); w.focus(); } }
         if busy { None } else { Some(area) }
@@ -63,33 +63,22 @@ impl App {
     fn login_home(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let p = pal(&ctx);
-        card(ui, 30, |ui| {
-            ui.vertical_centered(|ui| {
-                ui.spacing_mut().item_spacing.y = 12.0;
+        card(ui, 28, |ui| {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 10.0;
+                text(ui, "Log in met je Blokmap-account", bold(22.0), p.text);
+                para(ui, "Zo kan de app straks **namens jou** reserveren. Je logt in op de echte Blokmap-site, hier in de app. Je wachtwoord komt nooit bij de app zelf terecht.", 14.0, p.muted);
+                if let Some(msg) = self.login_msg.clone() { note(ui, Kind::Bad, &msg); }
                 ui.add_space(6.0);
-                let (r, _) = ui.allocate_exact_size(vec2(68.0, 68.0), Sense::hover());
-                ui.painter().rect_filled(r, 20.0, p.accent_soft);
-                icon(ui.painter(), r.shrink(19.0), Icon::Login, p.accent, 2.4);
-                ui.add_space(2.0);
-                text(ui, "Log in met je Blokmap-account", bold(24.0), p.text);
-                ui.scope(|ui| {
-                    ui.set_max_width(520.0);
-                    para(ui, "Zo kan de app straks **namens jou** reserveren. Je logt in op de echte Blokmap-site, hier in de app. Je wachtwoord komt nooit bij de app zelf terecht.", 14.5, p.muted);
-                });
-                if let Some(msg) = self.login_msg.clone() {
-                    ui.scope(|ui| { ui.set_max_width(520.0); note(ui, Kind::Bad, &msg); });
-                }
-                ui.add_space(4.0);
                 if self.web_failed {
-                    ui.scope(|ui| { ui.set_max_width(520.0); note(ui, Kind::Warn, "Het ingebouwde inlogvenster werkt niet op deze pc. Gebruik een van de manieren hieronder."); });
+                    note(ui, Kind::Warn, "Het ingebouwde inlogvenster werkt niet op deze pc. Gebruik een van de manieren hieronder.");
                 } else if button_ex(ui, "Inloggen op Blokmap", Btn::Primary, true, true, None, Some(Icon::Login)).clicked() {
                     self.login_msg = None;
                     self.web_request = true;
                 }
-                text(ui, "Met Google, je UGent-account (Microsoft) of e-mail: net zoals op de site.", f(12.5), p.muted);
-                ui.add_space(4.0);
+                para(ui, "Met Google, je UGent-account (Microsoft) of e-mail: net zoals op de site.", 12.5, p.muted);
             });
-            ui.add_space(10.0);
+            ui.add_space(14.0);
             hline(ui);
             ui.add_space(4.0);
             disclosure(ui, "Lukt het niet? Andere manieren om in te loggen", &mut self.alt_open);
@@ -105,9 +94,8 @@ impl App {
         let p = pal(&ctx);
         ui.spacing_mut().item_spacing.y = 10.0;
         if can_edge() {
-            egui::Frame::new().fill(p.surface2).stroke(Stroke::new(1.0, p.line)).corner_radius(egui::CornerRadius::same(12)).inner_margin(egui::Margin::same(16)).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                text(ui, "Inloggen in een Edge-venster", sb(15.0), p.text);
+            inner_frame(ui, Margin::same(16), false, |ui| {
+                text(ui, "Inloggen in een Edge-venster", sb(14.5), p.text);
                 para(ui, "Weigert Google of Microsoft de login in de app? Dan opent er een gewoon Edge-venster (met een eigen profiel, los van je gewone browser). Daar log je in; de app neemt je login over als je klaar bent.", 13.5, p.muted);
                 ui.add_space(2.0);
                 if button(ui, "Edge-venster openen", Btn::Plain, false, true).clicked() {
@@ -118,10 +106,9 @@ impl App {
                 }
             });
         }
-        egui::Frame::new().fill(p.surface2).stroke(Stroke::new(1.0, p.line)).corner_radius(egui::CornerRadius::same(12)).inner_margin(egui::Margin::same(16)).show(ui, |ui| {
-            ui.set_width(ui.available_width());
+        inner_frame(ui, Margin::same(16), false, |ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
-            text(ui, "Inloggen met cookies (handmatig)", sb(15.0), p.text);
+            text(ui, "Inloggen met cookies (handmatig)", sb(14.5), p.text);
             note(ui, Kind::Info, "**Wat zijn cookies?** Als je inlogt op een website, bewaart je browser een soort digitaal toegangsbewijs: een cookie. Met dat bewijs weet Blokmap dat jij het bent. Door het hier te plakken, kan de app voor jou reserveren.");
             numbered(ui, 1, |ui| {
                 para(ui, "Open blokmap.com in je gewone browser (Chrome of Edge) en **log in**.", 13.5, p.text);
@@ -182,11 +169,12 @@ impl App {
             return;
         }
         let reading = st.status == "reading" || self.edge_reading;
-        card(ui, 28, |ui| {
+        card(ui, 24, |ui| {
             ui.spacing_mut().item_spacing.y = 12.0;
             ui.horizontal(|ui| {
-                spinner(ui, 22.0);
-                text(ui, match (st.status, reading) { (_, true) => "Je login overnemen…", ("waiting", _) => "Log in in het Edge-venster dat net opende", _ => "Edge-venster openen…" }, sb(17.0), p.text);
+                ui.spacing_mut().item_spacing.x = 12.0;
+                spinner(ui, 18.0);
+                text(ui, match (st.status, reading) { (_, true) => "Je login overnemen…", ("waiting", _) => "Log in in het Edge-venster dat net opende", _ => "Edge-venster openen…" }, bold(17.0), p.text);
             });
             if st.status == "waiting" && !reading {
                 numbered(ui, 1, |ui| { para(ui, "Log in op Blokmap zoals altijd (Google, UGent/Microsoft of e-mail). Zie je het venster niet? Kijk in je taakbalk.", 13.5, p.text); });

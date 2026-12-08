@@ -1,80 +1,108 @@
 //! Kleuren, lettertypes en de eigen bouwstenen van het venster.
+//!
+//! De vormgeving volgt één rustig systeem: neutrale grijzen met inktzwart als enige accent, haarlijnen in plaats van
+//! schaduwen en gekleurde vlakken, één kleine afronding, en kleur alleen waar ze iets betekent (gelukt, mislukt, opgelet).
 use egui::epaint::{PathShape, PathStroke};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{pos2, vec2, Color32, Context, CornerRadius, CursorIcon, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin, Painter, Pos2, Rect, Response, Sense, Shadow, Shape, Stroke, StrokeKind, Style, Theme, Ui, Vec2, Visuals};
 use std::sync::Arc;
 
+/// Afronding van knoppen, tegels en invoervelden.
+pub const R: f32 = 6.0;
+/// Afronding van kaarten.
+pub const R_CARD: u8 = 8;
+/// Afronding van vensters die boven de rest zweven.
+pub const R_MODAL: u8 = 12;
+
 #[derive(Clone, Copy)]
 pub struct Pal {
     pub dark: bool,
+    /// achtergrond van het venster
     pub bg: Color32,
+    /// kaarten en knoppen
     pub surface: Color32,
+    /// ingezonken vlak, aangewezen knop
     pub surface2: Color32,
+    /// haarlijn
     pub line: Color32,
+    /// sterkere lijn: randen van bedienbare dingen
+    pub line2: Color32,
     pub text: Color32,
     pub muted: Color32,
+    /// inkt: de hoofdknop en alles wat gekozen is
     pub accent: Color32,
     pub accent2: Color32,
+    /// vulling van een gekozen tegel
     pub accent_soft: Color32,
+    pub link: Color32,
     pub ok: Color32,
-    pub ok_soft: Color32,
     pub warn: Color32,
-    pub warn_soft: Color32,
     pub bad: Color32,
     pub bad_soft: Color32,
-    pub info: Color32,
-    pub info_soft: Color32,
 }
 const fn c(hex: u32) -> Color32 { Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8) }
 const LIGHT: Pal = Pal {
-    dark: false, bg: c(0xf5f2f0), surface: c(0xffffff), surface2: c(0xfaf8f7), line: c(0xe6e0dc), text: c(0x1f1a18), muted: c(0x6f6560),
-    accent: c(0xa84b4c), accent2: c(0x8e3c3d), accent_soft: c(0xf6e9e8), ok: c(0x2f7d55), ok_soft: c(0xe5f3eb), warn: c(0x9a6b00), warn_soft: c(0xfbf1d9),
-    bad: c(0xb3261e), bad_soft: c(0xfbe6e4), info: c(0x2f5f9a), info_soft: c(0xe6eef8),
+    dark: false, bg: c(0xfafafa), surface: c(0xffffff), surface2: c(0xf5f5f5), line: c(0xe6e6e6), line2: c(0xcfcfcf), text: c(0x171717), muted: c(0x666666),
+    accent: c(0x171717), accent2: c(0x383838), accent_soft: c(0xf2f2f2), link: c(0x0068d6), ok: c(0x1f8a3d), warn: c(0xa35200), bad: c(0xcb2a2f), bad_soft: c(0xfff0f0),
 };
 const DARK: Pal = Pal {
-    dark: true, bg: c(0x151211), surface: c(0x201c1a), surface2: c(0x191615), line: c(0x352f2c), text: c(0xf2ece9), muted: c(0xa99f9a),
-    accent: c(0xd06c6d), accent2: c(0xe08283), accent_soft: c(0x3a2424), ok: c(0x5cc08b), ok_soft: c(0x1d3327), warn: c(0xe2b33e), warn_soft: c(0x382d14),
-    bad: c(0xef7a72), bad_soft: c(0x3d1f1d), info: c(0x7fb0ef), info_soft: c(0x1c2a3c),
+    dark: true, bg: c(0x000000), surface: c(0x0a0a0a), surface2: c(0x161616), line: c(0x262626), line2: c(0x404040), text: c(0xededed), muted: c(0xa1a1a1),
+    accent: c(0xededed), accent2: c(0xcfcfcf), accent_soft: c(0x1c1c1c), link: c(0x52a8ff), ok: c(0x62c073), warn: c(0xff990a), bad: c(0xff6166), bad_soft: c(0x2a0f10),
 };
 pub fn pal(ctx: &Context) -> Pal { if ctx.theme() == Theme::Dark { DARK } else { LIGHT } }
 pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 { a.lerp_to_gamma(b, t.clamp(0.0, 1.0)) }
 /// Tekstkleur op de accentkleur.
-pub fn on_accent(p: &Pal) -> Color32 { if p.dark { c(0x1b1211) } else { Color32::WHITE } }
+pub fn on_accent(p: &Pal) -> Color32 { if p.dark { c(0x0a0a0a) } else { Color32::WHITE } }
 
 // ───────────────────────── lettertypes ─────────────────────────
+// Geist (SIL Open Font License, zie assets/fonts/OFL.txt): gewoon 400, nadruk 500, koppen 600. Vetter komt niet voor.
 pub fn f(size: f32) -> FontId { FontId::new(size, FontFamily::Proportional) }
 pub fn sb(size: f32) -> FontId { FontId::new(size, FontFamily::Name("sb".into())) }
 pub fn bold(size: f32) -> FontId { FontId::new(size, FontFamily::Name("bold".into())) }
+/// Vaste breedte: tijden, tellers en het logboek.
 pub fn mono(size: f32) -> FontId { FontId::new(size, FontFamily::Monospace) }
+/// Koppen staan iets dichter op elkaar; hoe groter, hoe meer.
+fn tracking(font: &FontId) -> f32 {
+    if font.size >= 17.0 && font.family == FontFamily::Name("bold".into()) { -font.size * 0.022 } else { 0.0 }
+}
 
 pub fn install(ctx: &Context) {
     let mut defs = FontDefinitions::default();
+    let own: [(&str, &'static [u8]); 4] = [
+        ("geist", include_bytes!("../../assets/fonts/Geist-Regular.ttf")),
+        ("geist-md", include_bytes!("../../assets/fonts/Geist-Medium.ttf")),
+        ("geist-sb", include_bytes!("../../assets/fonts/Geist-SemiBold.ttf")),
+        ("geist-mono", include_bytes!("../../assets/fonts/GeistMono-Regular.ttf")),
+    ];
+    for (name, bytes) in own { defs.font_data.insert(name.to_string(), Arc::new(FontData::from_static(bytes))); }
+    // Tekens die Geist niet heeft (pijltjes, symbolen) komen uit de lettertypes van Windows.
     let dir = std::path::PathBuf::from(std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into())).join("Fonts");
-    let mut load = |name: &str, file: &str| -> Option<String> {
-        let bytes = std::fs::read(dir.join(file)).ok()?;
-        defs.font_data.insert(name.to_string(), Arc::new(FontData::from_owned(bytes)));
-        Some(name.to_string())
-    };
-    let reg = load("segoe", "segoeui.ttf");
-    let semi = load("segoe-sb", "seguisb.ttf");
-    let bd = load("segoe-b", "segoeuib.ttf");
-    let sym = load("segoe-sym", "seguisym.ttf");
-    let mn = load("consolas", "consola.ttf");
+    let mut extra: Vec<String> = Vec::new();
+    for (name, file) in [("segoe", "segoeui.ttf"), ("segoe-sym", "seguisym.ttf")] {
+        if let Ok(bytes) = std::fs::read(dir.join(file)) {
+            defs.font_data.insert(name.to_string(), Arc::new(FontData::from_owned(bytes)));
+            extra.push(name.to_string());
+        }
+    }
     let base = defs.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
     let base_mono = defs.families.get(&FontFamily::Monospace).cloned().unwrap_or_default();
-    let fam = |first: &[&Option<String>], tail: &[String]| -> Vec<String> {
-        let mut v: Vec<String> = first.iter().filter_map(|x| (*x).clone()).collect();
-        if let Some(s) = &sym { v.push(s.clone()); }
+    let fam = |first: &[&str], tail: &[String]| -> Vec<String> {
+        let mut v: Vec<String> = first.iter().map(|x| x.to_string()).collect();
+        v.extend(extra.iter().cloned());
         v.extend(tail.iter().cloned());
         v
     };
-    defs.families.insert(FontFamily::Proportional, fam(&[&reg], &base));
-    defs.families.insert(FontFamily::Name("sb".into()), fam(&[&semi, &reg], &base));
-    defs.families.insert(FontFamily::Name("bold".into()), fam(&[&bd, &semi, &reg], &base));
-    defs.families.insert(FontFamily::Monospace, fam(&[&mn, &reg], &base_mono));
+    defs.families.insert(FontFamily::Proportional, fam(&["geist"], &base));
+    defs.families.insert(FontFamily::Name("sb".into()), fam(&["geist-md", "geist"], &base));
+    defs.families.insert(FontFamily::Name("bold".into()), fam(&["geist-sb", "geist"], &base));
+    defs.families.insert(FontFamily::Monospace, fam(&["geist-mono", "geist"], &base_mono));
     ctx.set_fonts(defs);
     ctx.style_mut_of(Theme::Light, |s| apply_style(s, &LIGHT));
     ctx.style_mut_of(Theme::Dark, |s| apply_style(s, &DARK));
+}
+/// Lichte schaduw, alleen voor wat echt boven de rest zweeft (vraagvenster, keuzelijst).
+pub fn float_shadow(p: &Pal) -> Shadow {
+    Shadow { offset: [0, 10], blur: 30, spread: 0, color: Color32::from_black_alpha(if p.dark { 150 } else { 26 }) }
 }
 fn apply_style(s: &mut Style, p: &Pal) {
     let mut v = if p.dark { Visuals::dark() } else { Visuals::light() };
@@ -83,57 +111,63 @@ fn apply_style(s: &mut Style, p: &Pal) {
     v.extreme_bg_color = p.surface;
     v.faint_bg_color = p.surface2;
     v.override_text_color = Some(p.text);
-    v.hyperlink_color = p.accent;
-    v.selection.bg_fill = mix(p.surface, p.accent, 0.28);
+    v.hyperlink_color = p.link;
+    v.selection.bg_fill = mix(p.surface, p.link, 0.3);
     v.selection.stroke = Stroke::new(1.0, p.accent);
-    v.window_corner_radius = CornerRadius::same(16);
+    v.window_corner_radius = CornerRadius::same(R_MODAL);
     v.window_stroke = Stroke::new(1.0, p.line);
-    v.window_shadow = Shadow { offset: [0, 16], blur: 48, spread: 0, color: Color32::from_black_alpha(if p.dark { 140 } else { 60 }) };
-    v.popup_shadow = Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(if p.dark { 120 } else { 40 }) };
-    v.menu_corner_radius = CornerRadius::same(10);
+    v.window_shadow = float_shadow(p);
+    v.popup_shadow = Shadow { offset: [0, 6], blur: 16, spread: 0, color: Color32::from_black_alpha(if p.dark { 130 } else { 20 }) };
+    v.menu_corner_radius = CornerRadius::same(R_CARD);
     for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
-        w.corner_radius = CornerRadius::same(9);
-        w.bg_stroke = Stroke::new(1.0, p.line);
+        w.corner_radius = CornerRadius::same(R as u8);
+        w.bg_stroke = Stroke::new(1.0, p.line2);
         w.fg_stroke = Stroke::new(1.0, p.text);
-        w.bg_fill = p.surface2;
-        w.weak_bg_fill = p.surface2;
+        w.bg_fill = p.surface;
+        w.weak_bg_fill = p.surface;
     }
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0, mix(p.line, p.accent, 0.6));
-    v.widgets.hovered.weak_bg_fill = mix(p.surface2, p.accent_soft, 0.6);
-    v.widgets.hovered.bg_fill = mix(p.surface2, p.accent_soft, 0.6);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, p.muted);
+    v.widgets.hovered.weak_bg_fill = p.surface2;
+    v.widgets.hovered.bg_fill = p.surface2;
     v.widgets.active.bg_stroke = Stroke::new(1.0, p.accent);
-    v.widgets.active.weak_bg_fill = p.accent_soft;
+    v.widgets.active.weak_bg_fill = p.surface2;
     v.widgets.open.bg_stroke = Stroke::new(1.0, p.accent);
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.line);
     s.visuals = v;
-    s.spacing.item_spacing = vec2(10.0, 8.0);
+    s.spacing.item_spacing = vec2(8.0, 8.0);
     s.spacing.button_padding = vec2(12.0, 8.0);
-    s.spacing.interact_size.y = 34.0;
+    s.spacing.interact_size.y = 32.0;
     s.spacing.scroll = egui::style::ScrollStyle::floating();
     s.spacing.scroll.active_handle_opacity = 0.28;
     s.spacing.scroll.interact_handle_opacity = 0.6;
-    s.spacing.menu_margin = Margin::same(6);
+    s.spacing.menu_margin = Margin::same(4);
     s.interaction.selectable_labels = false;
-    s.animation_time = 0.12;
+    s.animation_time = 0.1;
     use egui::TextStyle as T;
-    s.text_styles = [(T::Small, f(12.5)), (T::Body, f(14.5)), (T::Button, f(14.5)), (T::Heading, bold(22.0)), (T::Monospace, mono(12.5))].into();
+    s.text_styles = [(T::Small, f(12.5)), (T::Body, f(14.0)), (T::Button, f(14.0)), (T::Heading, bold(20.0)), (T::Monospace, mono(12.5))].into();
 }
 
 // ───────────────────────── tekst ─────────────────────────
-/// Tekst met **vet** erin.
+/// Tekst met **nadruk** erin.
 pub fn job(text: &str, size: f32, color: Color32, strong: Color32) -> LayoutJob {
     let mut j = LayoutJob::default();
     for (i, part) in text.split("**").enumerate() {
         if part.is_empty() { continue; }
         let (font, col) = if i % 2 == 1 { (sb(size), strong) } else { (f(size), color) };
-        j.append(part, 0.0, TextFormat { font_id: font, color: col, line_height: Some(size * 1.45), ..Default::default() });
+        j.append(part, 0.0, TextFormat { font_id: font, color: col, line_height: Some((size * 1.5).round()), ..Default::default() });
     }
     j
 }
 pub fn text(ui: &mut Ui, s: &str, font: FontId, color: Color32) -> Response {
-    ui.add(egui::Label::new(egui::RichText::new(s).font(font).color(color)))
+    let t = tracking(&font);
+    ui.add(egui::Label::new(egui::RichText::new(s).font(font).color(color).extra_letter_spacing(t)))
 }
-/// Lopende tekst met **vet**, loopt door over meerdere regels.
+/// Klein opschrift in vaste breedte en hoofdletters, boven een getal of een lijst.
+pub fn eyebrow(ui: &mut Ui, s: &str) -> Response {
+    let p = pal(ui.ctx());
+    ui.add(egui::Label::new(egui::RichText::new(s.to_uppercase()).font(mono(11.5)).color(p.muted).extra_letter_spacing(0.5)))
+}
+/// Lopende tekst met **nadruk**, loopt door over meerdere regels.
 pub fn para(ui: &mut Ui, s: &str, size: f32, color: Color32) -> Response {
     let p = pal(ui.ctx());
     ui.add(egui::Label::new(job(s, size, color, if color == p.muted { p.text } else { color })).wrap())
@@ -141,7 +175,7 @@ pub fn para(ui: &mut Ui, s: &str, size: f32, color: Color32) -> Response {
 
 // ───────────────────────── pictogrammen ─────────────────────────
 #[derive(Clone, Copy, PartialEq)]
-pub enum Icon { Check, Cross, Info, Warn, ChevDown, ChevUp, Target, Login, Back, Help, Clock, Calendar, People, Pin, Lock }
+pub enum Icon { Check, Cross, Info, Warn, ChevDown, ChevUp, Target, Login, Back, Lock }
 pub fn icon(painter: &Painter, r: Rect, ic: Icon, color: Color32, w: f32) {
     let at = |x: f32, y: f32| pos2(r.left() + x * r.width(), r.top() + y * r.height());
     let st = Stroke::new(w, color);
@@ -172,28 +206,6 @@ pub fn icon(painter: &Painter, r: Rect, ic: Icon, color: Color32, w: f32) {
             line(&[(0.42, 0.29), (0.63, 0.5), (0.42, 0.71)]);
         }
         Icon::Back => { line(&[(0.82, 0.5), (0.2, 0.5)]); line(&[(0.45, 0.25), (0.2, 0.5), (0.45, 0.75)]); }
-        Icon::Help => {
-            painter.circle_stroke(r.center(), r.width() * 0.42, st);
-            line(&[(0.38, 0.40), (0.40, 0.33), (0.47, 0.28), (0.55, 0.28), (0.62, 0.33), (0.63, 0.41), (0.57, 0.48), (0.5, 0.53), (0.5, 0.60)]);
-            painter.circle_filled(at(0.5, 0.72), w * 0.72, color);
-        }
-        Icon::Clock => { painter.circle_stroke(r.center(), r.width() * 0.42, st); line(&[(0.5, 0.26), (0.5, 0.5), (0.67, 0.6)]); }
-        Icon::Calendar => {
-            painter.rect_stroke(Rect::from_min_max(at(0.12, 0.2), at(0.88, 0.88)), r.width() * 0.12, st, StrokeKind::Middle);
-            line(&[(0.12, 0.42), (0.88, 0.42)]);
-            line(&[(0.32, 0.10), (0.32, 0.28)]);
-            line(&[(0.68, 0.10), (0.68, 0.28)]);
-        }
-        Icon::People => {
-            painter.circle_stroke(at(0.38, 0.33), r.width() * 0.16, st);
-            line(&[(0.10, 0.86), (0.12, 0.70), (0.22, 0.60), (0.54, 0.60), (0.64, 0.70), (0.66, 0.86)]);
-            line(&[(0.66, 0.19), (0.74, 0.26), (0.74, 0.40), (0.66, 0.47)]);
-            line(&[(0.76, 0.62), (0.86, 0.70), (0.90, 0.86)]);
-        }
-        Icon::Pin => {
-            line(&[(0.5, 0.92), (0.24, 0.52), (0.22, 0.36), (0.30, 0.20), (0.5, 0.10), (0.70, 0.20), (0.78, 0.36), (0.76, 0.52), (0.5, 0.92)]);
-            painter.circle_stroke(at(0.5, 0.38), r.width() * 0.10, st);
-        }
         Icon::Lock => {
             painter.rect_stroke(Rect::from_min_max(at(0.18, 0.46), at(0.82, 0.90)), r.width() * 0.10, st, StrokeKind::Middle);
             line(&[(0.32, 0.46), (0.32, 0.29), (0.39, 0.17), (0.5, 0.12), (0.61, 0.17), (0.68, 0.29), (0.68, 0.46)]);
@@ -202,16 +214,16 @@ pub fn icon(painter: &Painter, r: Rect, ic: Icon, color: Color32, w: f32) {
 }
 pub fn icon_ui(ui: &mut Ui, size: f32, ic: Icon, color: Color32) -> Response {
     let (r, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-    icon(ui.painter(), r, ic, color, (size / 9.0).clamp(1.5, 2.6));
+    icon(ui.painter(), r, ic, color, (size / 10.0).clamp(1.4, 2.2));
     resp
 }
 pub fn spinner(ui: &mut Ui, size: f32) {
     let p = pal(ui.ctx());
     let (r, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-    spinner_at(ui, r.center(), size, p.accent, p.accent_soft);
+    spinner_at(ui, r.center(), size, p.accent, p.line);
 }
 pub fn spinner_at(ui: &Ui, center: Pos2, size: f32, color: Color32, track: Color32) {
-    let w = (size / 7.5).clamp(2.0, 4.0);
+    let w = (size / 10.0).clamp(1.5, 3.0);
     let rad = size / 2.0 - w / 2.0;
     ui.painter().circle_stroke(center, rad, Stroke::new(w, track));
     let t = ui.input(|i| i.time) as f32 * 6.6;
@@ -221,31 +233,33 @@ pub fn spinner_at(ui: &Ui, center: Pos2, size: f32, color: Color32, track: Color
 }
 
 // ───────────────────────── bouwstenen ─────────────────────────
-pub fn soft_shadow(p: &Pal) -> Shadow {
-    Shadow { offset: [0, 6], blur: 22, spread: 0, color: Color32::from_black_alpha(if p.dark { 70 } else { 16 }) }
-}
-/// Wit vlak met zachte schaduw.
-pub fn card<R>(ui: &mut Ui, pad: i8, add: impl FnOnce(&mut Ui) -> R) -> R {
+/// Vlak met een haarlijn eromheen. Geen schaduw: de lijn volstaat.
+pub fn card<T>(ui: &mut Ui, pad: i8, add: impl FnOnce(&mut Ui) -> T) -> T {
     let p = pal(ui.ctx());
-    Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.line)).corner_radius(CornerRadius::same(16)).inner_margin(Margin::same(pad)).shadow(soft_shadow(&p))
+    Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.line)).corner_radius(CornerRadius::same(R_CARD)).inner_margin(Margin::same(pad))
+        .show(ui, |ui| { ui.set_width(ui.available_width()); add(ui) }).inner
+}
+/// Kader binnen een kaart (lijst, logboek, stappen): een haarlijn, desgewenst licht gevuld.
+pub fn inner_frame<T>(ui: &mut Ui, pad: Margin, filled: bool, add: impl FnOnce(&mut Ui) -> T) -> T {
+    let p = pal(ui.ctx());
+    Frame::new().fill(if filled { p.surface2 } else { Color32::TRANSPARENT }).stroke(Stroke::new(1.0, p.line)).corner_radius(CornerRadius::same(R as u8)).inner_margin(pad)
         .show(ui, |ui| { ui.set_width(ui.available_width()); add(ui) }).inner
 }
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind { Info, Warn, Bad, Ok }
-/// Gekleurd kader met pictogram en tekst (**vet** kan).
+pub fn kind_color(p: &Pal, kind: Option<Kind>) -> Color32 {
+    match kind { Some(Kind::Ok) => p.ok, Some(Kind::Bad) => p.bad, Some(Kind::Warn) => p.warn, Some(Kind::Info) => p.link, None => p.line2 }
+}
+/// Mededeling: pictogram in de kleur van de soort, tekst (**nadruk** kan) en een haarlijn. Alleen een fout krijgt een tint.
 pub fn note(ui: &mut Ui, kind: Kind, s: &str) {
     let p = pal(ui.ctx());
-    let (bg, fg, ic) = match kind {
-        Kind::Info => (p.info_soft, p.info, Icon::Info),
-        Kind::Warn => (p.warn_soft, p.warn, Icon::Warn),
-        Kind::Bad => (p.bad_soft, p.bad, Icon::Cross),
-        Kind::Ok => (p.ok_soft, p.ok, Icon::Check),
-    };
-    Frame::new().fill(bg).corner_radius(CornerRadius::same(12)).inner_margin(Margin::symmetric(14, 11)).show(ui, |ui| {
+    let ic = match kind { Kind::Info => Icon::Info, Kind::Warn => Icon::Warn, Kind::Bad => Icon::Cross, Kind::Ok => Icon::Check };
+    let bad = kind == Kind::Bad;
+    Frame::new().fill(if bad { p.bad_soft } else { Color32::TRANSPARENT }).stroke(Stroke::new(1.0, if bad { mix(p.line, p.bad, 0.4) } else { p.line })).corner_radius(CornerRadius::same(R as u8)).inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
-            ui.vertical(|ui| { ui.add_space(2.0); icon_ui(ui, 17.0, ic, fg); });
+            ui.vertical(|ui| { ui.add_space(3.0); icon_ui(ui, 15.0, ic, kind_color(&p, Some(kind))); });
             ui.vertical(|ui| { ui.set_width(ui.available_width()); ui.add(egui::Label::new(job(s, 13.5, p.text, p.text)).wrap()); });
         });
     });
@@ -255,34 +269,30 @@ pub enum Btn { Primary, Plain, Ghost, Danger }
 pub fn button(ui: &mut Ui, label: &str, kind: Btn, big: bool, enabled: bool) -> Response {
     button_ex(ui, label, kind, big, enabled, None, None)
 }
-/// Knop; `width` vult een vaste breedte, `lead` zet een pictogram voor de tekst.
+/// Knop (32 px hoog, groot 40 px); `width` vult een vaste breedte, `lead` zet een pictogram voor de tekst.
 pub fn button_ex(ui: &mut Ui, label: &str, kind: Btn, big: bool, enabled: bool, width: Option<f32>, lead: Option<Icon>) -> Response {
     let p = pal(ui.ctx());
-    let font = if big { sb(15.5) } else { sb(14.0) };
-    let pad = if big { vec2(24.0, 13.0) } else { vec2(15.0, 8.5) };
+    let font = if big { sb(14.5) } else { sb(13.5) };
+    let (pad_x, height) = if big { (18.0, 40.0) } else { (12.0, 32.0) };
     let galley = ui.painter().layout_no_wrap(label.to_owned(), font, Color32::PLACEHOLDER);
-    let ic = if lead.is_some() { galley.size().y + 7.0 } else { 0.0 };
-    let mut size = galley.size() + pad * 2.0 + vec2(ic, 0.0);
+    let ic = if lead.is_some() { galley.size().y + 6.0 } else { 0.0 };
+    let mut size = vec2(galley.size().x + pad_x * 2.0 + ic, height);
     if let Some(w) = width { size.x = w.max(size.x); }
     let (rect, resp) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
-    let h = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered() && enabled, 0.12);
-    let down = resp.is_pointer_button_down_on() && enabled;
+    let h = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered() && enabled, 0.1);
     let (fill, stroke, fg) = match kind {
         Btn::Primary => (mix(p.accent, p.accent2, h), Color32::TRANSPARENT, on_accent(&p)),
-        Btn::Plain => (mix(p.surface, p.surface2, h), mix(p.line, p.muted, h * 0.5), p.text),
-        Btn::Ghost => (mix(Color32::TRANSPARENT, if p.dark { c(0x2a2523) } else { c(0xefeae7) }, h), Color32::TRANSPARENT, p.text),
-        Btn::Danger => (mix(p.surface, p.bad_soft, h), mix(p.line, p.bad, h * 0.6), p.bad),
+        Btn::Plain => (mix(p.surface, p.surface2, h), mix(p.line2, p.muted, h * 0.6), p.text),
+        Btn::Ghost => (mix(Color32::TRANSPARENT, p.accent_soft, h), Color32::TRANSPARENT, mix(p.muted, p.text, h)),
+        Btn::Danger => (mix(p.surface, p.bad_soft, h), mix(p.line2, p.bad, h * 0.6), p.bad),
     };
-    let op = if enabled { 1.0 } else { 0.45 };
-    let rect = if down { rect.translate(vec2(0.0, 1.0)) } else { rect };
-    let rad = if big { 12.0 } else { 10.0 };
-    ui.painter().rect_filled(rect, rad, fill.gamma_multiply(op));
-    if stroke != Color32::TRANSPARENT { ui.painter().rect_stroke(rect, rad, Stroke::new(1.0, stroke.gamma_multiply(op)), StrokeKind::Inside); }
-    let total = galley.size().x + ic;
-    let x0 = rect.center().x - total / 2.0;
+    let op = if enabled { 1.0 } else { 0.4 };
+    ui.painter().rect_filled(rect, R, fill.gamma_multiply(op));
+    if stroke != Color32::TRANSPARENT { ui.painter().rect_stroke(rect, R, Stroke::new(1.0, stroke.gamma_multiply(op)), StrokeKind::Inside); }
+    let x0 = rect.center().x - (galley.size().x + ic) / 2.0;
     if let Some(i) = lead {
-        let s = galley.size().y - 2.0;
-        icon(ui.painter(), Rect::from_min_size(pos2(x0, rect.center().y - s / 2.0), Vec2::splat(s)), i, fg.gamma_multiply(op), 1.9);
+        let s = galley.size().y - 3.0;
+        icon(ui.painter(), Rect::from_min_size(pos2(x0, rect.center().y - s / 2.0), Vec2::splat(s)), i, fg.gamma_multiply(op), 1.6);
     }
     ui.painter().galley(pos2(x0 + ic, rect.center().y - galley.size().y / 2.0), galley, fg.gamma_multiply(op));
     if resp.hovered() && enabled { ui.ctx().set_cursor_icon(CursorIcon::PointingHand); }
@@ -291,77 +301,96 @@ pub fn button_ex(ui: &mut Ui, label: &str, kind: Btn, big: bool, enabled: bool, 
 /// Tekstlink.
 pub fn link(ui: &mut Ui, label: &str, size: f32) -> Response {
     let p = pal(ui.ctx());
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), sb(size), Color32::PLACEHOLDER);
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), f(size), Color32::PLACEHOLDER);
     let (rect, resp) = ui.allocate_exact_size(galley.size(), Sense::click());
-    let col = if resp.hovered() { p.accent2 } else { p.accent };
-    let y = rect.bottom() - 1.0;
-    ui.painter().galley(rect.min, galley, col);
+    ui.painter().galley(rect.min, galley, p.link);
     if resp.hovered() {
-        ui.painter().line_segment([pos2(rect.left(), y), pos2(rect.right(), y)], Stroke::new(1.0, col));
+        let y = rect.bottom() - 1.0;
+        ui.painter().line_segment([pos2(rect.left(), y), pos2(rect.right(), y)], Stroke::new(1.0, p.link));
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
     resp
 }
-/// Rond keuzeknopje ("Hele dag", "Voormiddag", …).
+/// Klein keuzeknopje ("Hele dag", "Voormiddag", …).
 pub fn chip(ui: &mut Ui, label: &str, on: bool) -> Response {
     let p = pal(ui.ctx());
     let galley = ui.painter().layout_no_wrap(label.to_owned(), sb(13.0), Color32::PLACEHOLDER);
-    let (rect, resp) = ui.allocate_exact_size(galley.size() + vec2(26.0, 13.0), Sense::click());
-    let h = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.12);
-    let (fill, line, fg) = if on { (p.accent_soft, p.accent, p.accent) } else { (mix(p.surface, p.surface2, h), mix(p.line, p.muted, h * 0.5), p.text) };
-    ui.painter().rect_filled(rect, rect.height() / 2.0, fill);
-    ui.painter().rect_stroke(rect, rect.height() / 2.0, Stroke::new(1.0, line), StrokeKind::Inside);
+    let (rect, resp) = ui.allocate_exact_size(vec2(galley.size().x + 22.0, 28.0), Sense::click());
+    let h = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.1);
+    let (fill, line, fg) = if on { (p.accent, p.accent, on_accent(&p)) } else { (mix(p.surface, p.surface2, h), mix(p.line2, p.muted, h * 0.6), p.text) };
+    ui.painter().rect_filled(rect, R, fill);
+    ui.painter().rect_stroke(rect, R, Stroke::new(1.0, line), StrokeKind::Inside);
     ui.painter().galley(rect.center() - galley.size() / 2.0, galley, fg);
     if resp.hovered() { ui.ctx().set_cursor_icon(CursorIcon::PointingHand); }
     resp
 }
+/// Toestand als gekleurde stip met tekst, op een vaste plaats.
+pub fn status_at(painter: &Painter, left_center: Pos2, label: &str, kind: Option<Kind>, p: &Pal) {
+    painter.circle_filled(left_center + vec2(4.0, 0.5), 3.5, kind_color(p, kind));
+    let col = if kind.is_some() { p.text } else { p.muted };
+    let g = painter.layout_no_wrap(label.to_owned(), f(13.0), col);
+    painter.galley(pos2(left_center.x + 15.0, left_center.y - g.size().y / 2.0), g, col);
+}
+/// Toestand als gekleurde stip met tekst.
 pub fn badge(ui: &mut Ui, label: &str, kind: Option<Kind>) -> Response {
     let p = pal(ui.ctx());
-    let (bg, fg) = match kind {
-        Some(Kind::Ok) => (p.ok_soft, p.ok),
-        Some(Kind::Bad) => (p.bad_soft, p.bad),
-        Some(Kind::Info) => (p.info_soft, p.info),
-        Some(Kind::Warn) => (p.warn_soft, p.warn),
-        None => (p.line, p.muted),
-    };
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), sb(12.0), Color32::PLACEHOLDER);
-    let (rect, resp) = ui.allocate_exact_size(galley.size() + vec2(18.0, 7.0), Sense::hover());
-    ui.painter().rect_filled(rect, rect.height() / 2.0, bg);
-    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, fg);
+    let g = ui.painter().layout_no_wrap(label.to_owned(), f(13.0), Color32::PLACEHOLDER);
+    let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + 15.0, g.size().y), Sense::hover());
+    status_at(ui.painter(), rect.left_center(), label, kind, &p);
     resp
 }
+/// Klein kadertje met een woord erin ("aanbevolen"); geeft de breedte terug.
+pub fn tag_at(painter: &Painter, left_center: Pos2, label: &str, p: &Pal) -> f32 {
+    let g = painter.layout_no_wrap(label.to_owned(), mono(10.5), p.muted);
+    let r = Rect::from_min_size(pos2(left_center.x, left_center.y - (g.size().y + 6.0) / 2.0), g.size() + vec2(12.0, 6.0));
+    painter.rect_stroke(r, 4.0, Stroke::new(1.0, p.line2), StrokeKind::Inside);
+    painter.galley(r.center() - g.size() / 2.0, g, p.muted);
+    r.width()
+}
 /// Rondje met een letter (gebruiker of vriend).
+pub fn avatar_at(painter: &Painter, center: Pos2, name: &str, size: f32, p: &Pal) {
+    painter.circle_filled(center, size / 2.0, p.surface2);
+    painter.circle_stroke(center, size / 2.0 - 0.5, Stroke::new(1.0, p.line2));
+    let ch = name.trim().chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
+    let g = painter.layout_no_wrap(ch, sb(size * 0.46), p.text);
+    painter.galley(center - g.size() / 2.0, g, p.text);
+}
 pub fn avatar(ui: &mut Ui, name: &str, size: f32) -> Response {
     let p = pal(ui.ctx());
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-    ui.painter().circle_filled(rect.center(), size / 2.0, p.accent_soft);
-    let ch = name.trim().chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
-    let g = ui.painter().layout_no_wrap(ch, bold(size * 0.46), p.accent);
-    ui.painter().galley(rect.center() - g.size() / 2.0, g, p.accent);
+    avatar_at(ui.painter(), rect.center(), name, size, &p);
     resp
 }
 /// Kader van een aanklikbare tegel. Geeft (rechthoek, respons) terug; de inhoud teken je er zelf in.
 pub fn tile(ui: &mut Ui, size: Vec2, selected: bool, dim: bool) -> (Rect, Response) {
     let p = pal(ui.ctx());
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    let h = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.12);
-    let s = ui.ctx().animate_bool_with_time(resp.id.with("s"), selected, 0.14);
+    let h = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.1);
+    let s = ui.ctx().animate_bool_with_time(resp.id.with("s"), selected, 0.1);
     let op = if dim { 0.42 } else { 1.0 };
-    let fill = mix(mix(p.surface2, p.surface, h), p.accent_soft, s);
-    let line = mix(mix(p.line, p.accent, h * 0.75), p.accent, s);
-    ui.painter().rect_filled(rect, 12.0, fill.gamma_multiply(op));
-    ui.painter().rect_stroke(rect, 12.0, Stroke::new(1.5, line.gamma_multiply(op)), StrokeKind::Inside);
+    let fill = mix(mix(p.surface, p.surface2, h), p.accent_soft, s);
+    let line = mix(mix(p.line2, p.muted, h * 0.6), p.accent, s);
+    ui.painter().rect_filled(rect, R, fill.gamma_multiply(op));
+    ui.painter().rect_stroke(rect, R, Stroke::new(1.0, line.gamma_multiply(op)), StrokeKind::Inside);
     if resp.hovered() { ui.ctx().set_cursor_icon(CursorIcon::PointingHand); }
     (rect, resp)
 }
 /// Vinkvakje binnen een tegel.
 pub fn checkbox_at(ui: &Ui, center: Pos2, on: bool, id: egui::Id) {
     let p = pal(ui.ctx());
-    let s = ui.ctx().animate_bool_with_time(id.with("cb"), on, 0.14);
-    let r = Rect::from_center_size(center, Vec2::splat(18.0));
-    ui.painter().rect_filled(r, 5.0, mix(p.surface, p.accent, s));
-    ui.painter().rect_stroke(r, 5.0, Stroke::new(1.5, mix(mix(p.line, p.muted, 0.35), p.accent, s)), StrokeKind::Inside);
-    if s > 0.05 { icon(ui.painter(), r.shrink(2.5), Icon::Check, on_accent(&p).gamma_multiply(s), 2.0); }
+    let s = ui.ctx().animate_bool_with_time(id.with("cb"), on, 0.1);
+    let r = Rect::from_center_size(center, Vec2::splat(16.0));
+    ui.painter().rect_filled(r, 4.0, mix(p.surface, p.accent, s));
+    ui.painter().rect_stroke(r, 4.0, Stroke::new(1.0, mix(p.line2, p.accent, s)), StrokeKind::Inside);
+    if s > 0.05 { icon(ui.painter(), r.shrink(3.0), Icon::Check, on_accent(&p).gamma_multiply(s), 1.7); }
+}
+/// Vakje met een volgnummer (stap, plaats in een volgorde). `on` = gevuld.
+pub fn num_box(painter: &Painter, center: Pos2, n: usize, on: bool, p: &Pal) {
+    let r = Rect::from_center_size(center, Vec2::splat(20.0));
+    if on { painter.rect_filled(r, 4.0, p.accent); } else { painter.rect_stroke(r, 4.0, Stroke::new(1.0, p.line2), StrokeKind::Inside); }
+    let col = if on { on_accent(p) } else { p.muted };
+    let g = painter.layout_no_wrap(n.to_string(), mono(11.5), col);
+    painter.galley(r.center() - g.size() / 2.0, g, col);
 }
 /// Verdeelt de breedte in kolommen van minstens `min_w`.
 pub fn grid_cols(avail: f32, min_w: f32, gap: f32) -> (usize, f32) {
@@ -369,14 +398,14 @@ pub fn grid_cols(avail: f32, min_w: f32, gap: f32) -> (usize, f32) {
     (cols, (avail - gap * (cols as f32 - 1.0)) / cols as f32)
 }
 /// Gecentreerde kolom met een maximale breedte.
-pub fn centered<R>(ui: &mut Ui, max_w: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+pub fn centered<T>(ui: &mut Ui, max_w: f32, add: impl FnOnce(&mut Ui) -> T) -> T {
     let avail = ui.available_width();
     let w = avail.min(max_w);
     let pad = ((avail - w) / 2.0).max(0.0);
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.add_space(pad);
-        ui.vertical(|ui| { ui.set_width(w); ui.spacing_mut().item_spacing.x = 10.0; add(ui) }).inner
+        ui.vertical(|ui| { ui.set_width(w); ui.spacing_mut().item_spacing.x = 8.0; add(ui) }).inner
     }).inner
 }
 /// Dun scheidingslijntje.
@@ -388,13 +417,12 @@ pub fn hline(ui: &mut Ui) {
 /// Uitklapbare kop met een pijltje.
 pub fn disclosure(ui: &mut Ui, title: &str, open: &mut bool) -> Response {
     let p = pal(ui.ctx());
-    let galley = ui.painter().layout_no_wrap(title.to_owned(), sb(14.5), Color32::PLACEHOLDER);
+    let galley = ui.painter().layout_no_wrap(title.to_owned(), sb(14.0), Color32::PLACEHOLDER);
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), galley.size().y + 14.0), Sense::click());
     if resp.clicked() { *open = !*open; }
-    let col = if resp.hovered() { p.accent } else { p.text };
-    let ir = Rect::from_center_size(pos2(rect.left() + 8.0, rect.center().y), Vec2::splat(14.0));
-    icon(ui.painter(), ir, if *open { Icon::ChevUp } else { Icon::ChevDown }, col, 1.9);
-    ui.painter().galley(pos2(rect.left() + 24.0, rect.center().y - galley.size().y / 2.0), galley, col);
+    let ir = Rect::from_center_size(pos2(rect.left() + 7.0, rect.center().y), Vec2::splat(12.0));
+    icon(ui.painter(), ir, if *open { Icon::ChevUp } else { Icon::ChevDown }, if resp.hovered() { p.text } else { p.muted }, 1.6);
+    ui.painter().galley(pos2(rect.left() + 22.0, rect.center().y - galley.size().y / 2.0), galley, p.text);
     if resp.hovered() { ui.ctx().set_cursor_icon(CursorIcon::PointingHand); }
     resp
 }
@@ -403,38 +431,36 @@ pub fn numbered(ui: &mut Ui, n: usize, add: impl FnOnce(&mut Ui)) {
     let p = pal(ui.ctx());
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 12.0;
-        let (r, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
-        ui.painter().circle_filled(r.center(), 12.0, p.accent_soft);
-        let g = ui.painter().layout_no_wrap(n.to_string(), sb(12.5), p.accent);
-        ui.painter().galley(r.center() - g.size() / 2.0, g, p.accent);
+        let (r, _) = ui.allocate_exact_size(vec2(20.0, 22.0), Sense::hover());
+        num_box(ui.painter(), r.center(), n, false, &p);
         ui.vertical(|ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 4.0;
-            ui.add_space(2.0);
+            ui.spacing_mut().interact_size.y = 0.0;
             add(ui);
         });
     });
 }
-/// Kopje van een onderdeel: pictogram in een gekleurd vakje, titel en rechts een korte tekst.
-pub fn sec_head(ui: &mut Ui, ic: Icon, title: &str, right: &str) {
+/// Kopje van een onderdeel: titel en rechts een korte tekst.
+pub fn sec_head(ui: &mut Ui, title: &str, right: &str) {
     let p = pal(ui.ctx());
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 10.0;
-        let (r, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
-        ui.painter().rect_filled(r, 9.0, p.accent_soft);
-        icon(ui.painter(), r.shrink(7.5), ic, p.accent, 1.8);
-        text(ui, title, sb(16.0), p.text);
-        if !right.is_empty() {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { text(ui, right, f(12.5), p.muted); });
-        }
+    // Een rij is standaard zo hoog als een knop; hier volstaat de hoogte van de tekst.
+    ui.scope(|ui| {
+        ui.spacing_mut().interact_size.y = 0.0;
+        ui.horizontal(|ui| {
+            text(ui, title, bold(15.0), p.text);
+            if !right.is_empty() {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { text(ui, right, f(12.5), p.muted); });
+            }
+        });
     });
 }
 /// Inhoud met een marge links en rechts.
-pub fn inset<R>(ui: &mut Ui, left: f32, right: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+pub fn inset<T>(ui: &mut Ui, left: f32, right: f32, add: impl FnOnce(&mut Ui) -> T) -> T {
     let w = (ui.available_width() - left - right).max(50.0);
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.add_space(left);
-        ui.vertical(|ui| { ui.set_width(w); ui.spacing_mut().item_spacing.x = 10.0; add(ui) }).inner
+        ui.vertical(|ui| { ui.set_width(w); ui.spacing_mut().item_spacing.x = 8.0; add(ui) }).inner
     }).inner
 }

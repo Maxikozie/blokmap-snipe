@@ -321,7 +321,7 @@ impl eframe::App for App {
 
         let screen = ui.max_rect();
         ui.painter().rect_filled(screen, 0.0, p.bg);
-        let bar = Rect::from_min_max(screen.min, pos2(screen.right(), screen.top() + 62.0));
+        let bar = Rect::from_min_max(screen.min, pos2(screen.right(), screen.top() + 52.0));
         let body = Rect::from_min_max(pos2(screen.left(), bar.bottom()), screen.max);
         self.top_bar(ui, bar);
 
@@ -374,31 +374,27 @@ impl App {
         let p = pal(ui.ctx());
         ui.painter().rect_filled(bar, 0.0, p.surface);
         ui.painter().line_segment([bar.left_bottom(), bar.right_bottom()], Stroke::new(1.0, p.line));
-        let inner = bar.shrink2(vec2(22.0, 0.0));
+        let inner = bar.shrink2(vec2(20.0, 0.0));
         ui.scope_builder(UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)), |ui| {
-            ui.spacing_mut().item_spacing.x = 12.0;
-            let (r, _) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::hover());
-            ui.painter().rect_filled(r, 10.0, p.accent);
-            icon(ui.painter(), r.shrink(7.5), Icon::Target, on_accent(&p), 2.1);
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                ui.add_space(11.0);
-                text(ui, "Blokmap Reserveren", sb(15.5), p.text);
-                text(ui, "Automatisch je studieplek vastleggen", f(12.0), p.muted);
-            });
+            ui.spacing_mut().item_spacing.x = 10.0;
+            let (r, _) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover());
+            ui.painter().rect_filled(r, R, p.accent);
+            icon(ui.painter(), r.shrink(5.0), Icon::Target, on_accent(&p), 1.6);
+            text(ui, "Blokmap Reserveren", sb(14.5), p.text);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 10.0;
-                if button_ex(ui, "Hoe werkt het?", Btn::Plain, false, true, None, Some(Icon::Help)).clicked() { self.faq_open = true; }
+                ui.spacing_mut().item_spacing.x = 4.0;
+                if button(ui, "Hoe werkt het?", Btn::Ghost, false, true).clicked() { self.faq_open = true; }
                 if let Some(me) = self.me.clone() {
                     if self.view != View::Login {
-                        ui.add_space(4.0);
-                        if link(ui, "Uitloggen", 13.0).clicked() {
+                        if button(ui, "Uitloggen", Btn::Ghost, false, true).clicked() {
                             if engine::running() { self.toast("Er loopt een reservatie."); }
                             else if self.plan.scheduled() { self.confirm_logout = true; }
                             else { self.do_logout(ui.ctx()); }
                         }
-                        text(ui, &me.name, sb(13.5), p.text);
-                        avatar(ui, &me.name, 28.0);
+                        ui.add_space(8.0);
+                        text(ui, &me.name, f(13.5), p.text);
+                        ui.add_space(4.0);
+                        avatar(ui, &me.name, 24.0);
                     }
                 }
             });
@@ -452,8 +448,8 @@ impl App {
                 let screen = ctx.content_rect();
                 egui::Area::new(egui::Id::unique("toast")).order(egui::Order::Tooltip).fixed_pos(pos2(screen.center().x, screen.bottom() - 34.0)).pivot(egui::Align2::CENTER_BOTTOM).interactable(false).show(ctx, |ui| {
                     ui.set_opacity(alpha);
-                    egui::Frame::new().fill(p.text).corner_radius(egui::CornerRadius::same(11)).inner_margin(egui::Margin::symmetric(16, 10)).shadow(soft_shadow(&p)).show(ui, |ui| {
-                        text(ui, &msg, sb(13.5), p.bg);
+                    egui::Frame::new().fill(p.accent).corner_radius(egui::CornerRadius::same(R as u8)).inner_margin(egui::Margin::symmetric(14, 9)).show(ui, |ui| {
+                        text(ui, &msg, sb(13.5), on_accent(&p));
                     });
                 });
                 ctx.request_repaint_after(Duration::from_millis(40));
@@ -499,11 +495,11 @@ fn confirm(ctx: &Context, id: &str, title: &str, body: &str, safe: &str, danger:
     let p = pal(ctx);
     let r = egui::Modal::new(egui::Id::unique(("confirm", id)))
         .backdrop_color(Color32::from_black_alpha(if p.dark { 150 } else { 90 }))
-        .frame(egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.line)).corner_radius(egui::CornerRadius::same(16)).inner_margin(egui::Margin::same(24)).shadow(ctx.global_style().visuals.window_shadow))
+        .frame(egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.line)).corner_radius(egui::CornerRadius::same(R_MODAL)).inner_margin(egui::Margin::same(24)).shadow(float_shadow(&p)))
         .show(ctx, |ui| {
             ui.set_width(420.0);
             ui.spacing_mut().item_spacing.y = 10.0;
-            text(ui, title, bold(19.0), p.text);
+            text(ui, title, bold(17.0), p.text);
             para(ui, body, 14.0, p.muted);
             ui.add_space(8.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

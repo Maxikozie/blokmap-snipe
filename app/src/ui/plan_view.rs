@@ -6,7 +6,7 @@ use crate::api::{DaySlot, Location, UpcomingDay, Zone, MAX_ZONE_PREFS};
 use crate::backend::{self, Scheduled};
 use crate::engine::SavedResult;
 use crate::util::*;
-use egui::{pos2, vec2, Align, Align2, Color32, Context, Layout, Rect, Stroke, StrokeKind, Ui, UiBuilder};
+use egui::{pos2, vec2, Align, Align2, Context, Layout, Rect, Stroke, StrokeKind, Ui, UiBuilder, Vec2};
 
 /// Wat er nu gekozen is.
 pub(super) struct Choice {
@@ -81,16 +81,16 @@ impl App {
         let p = pal(ui.ctx());
         ui.spacing_mut().item_spacing.y = 6.0;
         text(ui, "Wat wil je reserveren?", bold(24.0), p.text);
-        para(ui, "Kies je dag en je blokken. De app legt ze vast op de seconde dat de reservatie opent.", 14.5, p.muted);
-        ui.add_space(10.0);
+        para(ui, "Kies je dag en je blokken. De app legt ze vast op de seconde dat de reservatie opent.", 14.0, p.muted);
+        ui.add_space(8.0);
         ui.spacing_mut().item_spacing.y = 16.0;
         if let Some(last) = self.last_shown() { self.last_banner(ui, &last); }
-        card(ui, 22, |ui| self.sec_days(ui));
+        card(ui, 20, |ui| self.sec_days(ui));
         if self.cur_day.is_some() {
-            card(ui, 22, |ui| self.sec_slots(ui));
-            if !self.friends.is_empty() { card(ui, 22, |ui| self.sec_friends(ui)); }
+            card(ui, 20, |ui| self.sec_slots(ui));
+            if !self.friends.is_empty() { card(ui, 20, |ui| self.sec_friends(ui)); }
             let zones = self.zone_options();
-            if zones.len() > 1 { card(ui, 22, |ui| self.sec_zones(ui, &zones)); }
+            if zones.len() > 1 { card(ui, 20, |ui| self.sec_zones(ui, &zones)); }
         }
     }
 
@@ -100,7 +100,8 @@ impl App {
             ui.spacing_mut().item_spacing.y = 8.0;
             let ok = last.results.iter().filter(|r| matches!(r.state.as_deref(), Some("Created" | "Present"))).count();
             ui.horizontal(|ui| {
-                text(ui, "Je laatste reservatie", sb(16.0), p.text);
+                text(ui, "Je laatste reservatie", bold(15.0), p.text);
+                ui.add_space(4.0);
                 if !last.results.is_empty() { badge(ui, &format!("{ok}/{} gelukt", last.results.len()), Some(if ok == last.results.len() { Kind::Ok } else if ok > 0 { Kind::Warn } else { Kind::Bad })); }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if button(ui, "Verbergen", Btn::Ghost, false, true).clicked() { self.last_dismissed = true; }
@@ -116,10 +117,10 @@ impl App {
         let ctx = ui.ctx().clone();
         let p = pal(&ctx);
         ui.spacing_mut().item_spacing.y = 10.0;
-        sec_head(ui, Icon::Pin, "Locatie", "");
+        sec_head(ui, "Locatie", "");
         let cur = self.locations.iter().find(|l| l.id == self.loc).map(loc_label).unwrap_or_else(|| "Laden…".into());
         let mut pick = None;
-        egui::ComboBox::from_id_salt("loc").selected_text(egui::RichText::new(cur).font(f(14.5))).width(ui.available_width().min(480.0)).height(340.0).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt("loc").selected_text(egui::RichText::new(cur).font(f(14.0))).icon(|ui, rect, _, open| icon(ui.painter(), egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(12.0)), if open { Icon::ChevUp } else { Icon::ChevDown }, pal(ui.ctx()).muted, 1.6)).width(ui.available_width().min(480.0)).height(340.0).show_ui(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
             for l in &self.locations {
                 if ui.selectable_label(l.id == self.loc, egui::RichText::new(loc_label(l)).font(f(14.0))).clicked() { pick = Some(l.id); }
@@ -133,9 +134,11 @@ impl App {
             self.cur_day = None;
             self.load_days(&ctx);
         }
-        ui.add_space(10.0);
+        ui.add_space(8.0);
+        hline(ui);
+        ui.add_space(8.0);
         let n = self.day_sel.len();
-        sec_head(ui, Icon::Calendar, "Dagen", &if n > 1 { format!("{n} dagen gekozen") } else { String::new() });
+        sec_head(ui, "Dagen", &if n > 1 { format!("{n} dagen gekozen") } else { String::new() });
         para(ui, "Je ziet enkel dagen waarvan de reservatie **nog moet openen**. Meerdere dagen aanklikken kan, als ze op hetzelfde moment openen.", 13.0, p.muted);
         match self.days.clone() {
             None => { ui.horizontal(|ui| { spinner(ui, 18.0); text(ui, "Dagen laden…", f(14.0), p.muted); }); }
@@ -150,7 +153,7 @@ impl App {
 
     fn day_grid(&mut self, ui: &mut Ui, days: &[UpcomingDay]) {
         let p = pal(ui.ctx());
-        let gap = 10.0;
+        let gap = 8.0;
         let (cols, w) = grid_cols(ui.available_width(), 148.0, gap);
         let first_rf = days.iter().find(|d| self.day_sel.contains(&d.day)).map(|d| d.rf_ms());
         let mut clicked: Option<&UpcomingDay> = None;
@@ -161,15 +164,15 @@ impl App {
                 for d in row {
                     let sel = self.day_sel.contains(&d.day);
                     let other = first_rf.map(|r| r != d.rf_ms()).unwrap_or(false);
-                    let (r, resp) = tile(ui, vec2(w, 88.0), sel, other && !sel);
+                    let (r, resp) = tile(ui, vec2(w, 84.0), sel, other && !sel);
                     let op = if other && !sel { 0.5 } else { 1.0 };
                     let date = parse_day(&d.day);
                     let (wd, dt) = date.map(|x| (wd_long(x).to_string(), format!("{} {}", chrono::Datelike::day(&x), mon_short(x)))).unwrap_or_else(|| (String::new(), d.day.clone()));
                     let pt = ui.painter();
-                    pt.text(r.min + vec2(14.0, 11.0), Align2::LEFT_TOP, wd, sb(13.0), (if sel { p.accent } else { p.muted }).gamma_multiply(op));
-                    pt.text(r.min + vec2(14.0, 29.0), Align2::LEFT_TOP, dt, bold(21.0), p.text.gamma_multiply(op));
-                    pt.text(r.min + vec2(14.0, 63.0), Align2::LEFT_TOP, format!("opent {}", fmt_when_short(d.rf_ms())), f(11.5), p.muted.gamma_multiply(op));
-                    checkbox_at(ui, pos2(r.right() - 21.0, r.top() + 21.0), sel, resp.id);
+                    pt.text(r.min + vec2(12.0, 10.0), Align2::LEFT_TOP, wd, f(12.5), p.muted.gamma_multiply(op));
+                    pt.text(r.min + vec2(12.0, 28.0), Align2::LEFT_TOP, dt, bold(18.0), p.text.gamma_multiply(op));
+                    pt.text(r.min + vec2(12.0, 59.0), Align2::LEFT_TOP, format!("opent {}", fmt_when_short(d.rf_ms())), f(11.5), p.muted.gamma_multiply(op));
+                    checkbox_at(ui, pos2(r.right() - 20.0, r.top() + 20.0), sel, resp.id);
                     if resp.clicked() { clicked = Some(d); }
                 }
             });
@@ -195,7 +198,7 @@ impl App {
         let sel_days: Vec<&UpcomingDay> = days.iter().filter(|x| self.day_sel.contains(&x.day)).collect();
         let multi = sel_days.len() > 1;
         ui.spacing_mut().item_spacing.y = 10.0;
-        sec_head(ui, Icon::Clock, "Blokken", &format!("{} van {} gekozen", self.slots.len(), d.slots.len()));
+        sec_head(ui, "Blokken", &format!("{} van {} gekozen", self.slots.len(), d.slots.len()));
         let lead = if multi {
             format!("Je keuze geldt voor **elke gekozen dag**: {}. Elk blok is een aparte reservatie. Kies alleen de blokken waarop je echt komt.", join_nl(&sel_days.iter().map(|x| fmt_day_short(&x.day)).collect::<Vec<_>>()))
         } else {
@@ -219,7 +222,7 @@ impl App {
         if let Some(q) = quick {
             self.slots = d.slots.iter().filter(|s| { let h = hour(s); match q { "all" => true, "am" => h < 12, "pm" => (12..17).contains(&h), "ev" => h >= 17, _ => false } }).map(|s| s.id).collect();
         }
-        let gap = 10.0;
+        let gap = 8.0;
         let (cols, w) = grid_cols(ui.available_width(), 138.0, gap);
         ui.spacing_mut().item_spacing.y = gap;
         for row in d.slots.chunks(cols) {
@@ -227,9 +230,9 @@ impl App {
                 ui.spacing_mut().item_spacing.x = gap;
                 for s in row {
                     let sel = self.slots.contains(&s.id);
-                    let (r, resp) = tile(ui, vec2(w, 48.0), sel, false);
-                    checkbox_at(ui, pos2(r.left() + 23.0, r.center().y), sel, resp.id);
-                    ui.painter().text(pos2(r.left() + 43.0, r.center().y), Align2::LEFT_CENTER, format!("{} – {}", s.start, s.end), sb(14.0), p.text);
+                    let (r, resp) = tile(ui, vec2(w, 40.0), sel, false);
+                    checkbox_at(ui, pos2(r.left() + 20.0, r.center().y), sel, resp.id);
+                    ui.painter().text(pos2(r.left() + 38.0, r.center().y), Align2::LEFT_CENTER, format!("{} – {}", s.start, s.end), sb(13.5), p.text);
                     if resp.clicked() { if sel { self.slots.remove(&s.id); } else { self.slots.insert(s.id); } }
                 }
             });
@@ -242,9 +245,9 @@ impl App {
         let p = pal(ui.ctx());
         ui.spacing_mut().item_spacing.y = 10.0;
         let n = self.friend_sel.len();
-        sec_head(ui, Icon::People, "Samen met vrienden?", &if n > 0 { format!("{n} gekozen") } else { "optioneel".into() });
+        sec_head(ui, "Samen met vrienden?", &if n > 0 { format!("{n} gekozen") } else { "optioneel".into() });
         para(ui, "Je reserveert dan ook voor hen, naast elkaar als het kan. Zij hoeven zelf niets te doen en moeten deze app dus **niet** ook gebruiken voor dezelfde blokken. Komen ze niet opdagen, dan krijgen zij een strike.", 13.0, p.muted);
-        let gap = 10.0;
+        let gap = 8.0;
         let (cols, w) = grid_cols(ui.available_width(), 190.0, gap);
         let friends = self.friends.clone();
         ui.spacing_mut().item_spacing.y = gap;
@@ -253,15 +256,12 @@ impl App {
                 ui.spacing_mut().item_spacing.x = gap;
                 for fr in row {
                     let sel = self.friend_sel.contains(&fr.id);
-                    let (r, resp) = tile(ui, vec2(w, 50.0), sel, false);
-                    let c = pos2(r.left() + 27.0, r.center().y);
-                    ui.painter().circle_filled(c, 14.0, if sel { p.accent } else { p.accent_soft });
-                    let ch = fr.name.trim().chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
-                    ui.painter().text(c, Align2::CENTER_CENTER, ch, bold(13.0), if sel { on_accent(&p) } else { p.accent });
-                    let name = ui.painter().layout(fr.name.clone(), sb(14.0), p.text, f32::INFINITY);
-                    let clip = Rect::from_min_max(pos2(r.left() + 50.0, r.top()), pos2(r.right() - 40.0, r.bottom()));
+                    let (r, resp) = tile(ui, vec2(w, 44.0), sel, false);
+                    avatar_at(ui.painter(), pos2(r.left() + 24.0, r.center().y), &fr.name, 24.0, &p);
+                    let name = ui.painter().layout(fr.name.clone(), f(14.0), p.text, f32::INFINITY);
+                    let clip = Rect::from_min_max(pos2(r.left() + 44.0, r.top()), pos2(r.right() - 36.0, r.bottom()));
                     ui.painter().with_clip_rect(clip).galley(pos2(clip.left(), r.center().y - name.size().y / 2.0), name, p.text);
-                    checkbox_at(ui, pos2(r.right() - 22.0, r.center().y), sel, resp.id);
+                    checkbox_at(ui, pos2(r.right() - 20.0, r.center().y), sel, resp.id);
                     if resp.clicked() { if sel { self.friend_sel.remove(&fr.id); } else { self.friend_sel.insert(fr.id.clone()); } }
                 }
             });
@@ -273,7 +273,7 @@ impl App {
         ui.spacing_mut().item_spacing.y = 10.0;
         let sel: Vec<i64> = self.zone_choice().iter().map(|z| z.id).collect();
         let n = sel.len();
-        sec_head(ui, Icon::Target, "Voorkeur voor een zone?", &if n > 0 { format!("{n} van {MAX_ZONE_PREFS} gekozen") } else { "optioneel".into() });
+        sec_head(ui, "Voorkeur voor een zone?", &if n > 0 { format!("{n} van {MAX_ZONE_PREFS} gekozen") } else { "optioneel".into() });
         para(ui, &format!("Klik tot {MAX_ZONE_PREFS} zones aan **in volgorde van voorkeur**. Blokmap zoekt eerst een plaats in je eerste keuze, dan in de volgende. Zijn ze allemaal vol, dan krijg je een plaats in een andere zone. Kies je niets, dan is elke zone goed."), 13.0, p.muted);
         if n > 0 {
             ui.horizontal(|ui| {
@@ -284,7 +284,7 @@ impl App {
             });
         }
         let full = n >= MAX_ZONE_PREFS;
-        let gap = 10.0;
+        let gap = 8.0;
         let (cols, w) = grid_cols(ui.available_width(), 138.0, gap);
         let mut clicked: Option<i64> = None;
         ui.spacing_mut().item_spacing.y = gap;
@@ -293,19 +293,16 @@ impl App {
                 ui.spacing_mut().item_spacing.x = gap;
                 for z in row {
                     let rank = sel.iter().position(|id| *id == z.id);
-                    let (r, resp) = tile(ui, vec2(w, 52.0), rank.is_some(), full && rank.is_none());
+                    let (r, resp) = tile(ui, vec2(w, 50.0), rank.is_some(), full && rank.is_none());
                     let op = if full && rank.is_none() { 0.5 } else { 1.0 };
-                    let c = pos2(r.left() + 25.0, r.center().y);
+                    let c = pos2(r.left() + 22.0, r.center().y);
                     match rank {
-                        Some(i) => {
-                            ui.painter().circle_filled(c, 12.0, p.accent);
-                            ui.painter().text(c, Align2::CENTER_CENTER, (i + 1).to_string(), bold(13.0), on_accent(&p));
-                        }
-                        None => { ui.painter().circle_stroke(c, 11.0, Stroke::new(1.5, mix(p.line, p.muted, 0.35).gamma_multiply(op))); }
+                        Some(i) => num_box(ui.painter(), c, i + 1, true, &p),
+                        None => { ui.painter().rect_stroke(Rect::from_center_size(c, Vec2::splat(20.0)), 4.0, Stroke::new(1.0, p.line2.gamma_multiply(op)), StrokeKind::Inside); }
                     }
-                    let clip = Rect::from_min_max(pos2(r.left() + 46.0, r.top()), pos2(r.right() - 8.0, r.bottom()));
+                    let clip = Rect::from_min_max(pos2(r.left() + 42.0, r.top()), pos2(r.right() - 8.0, r.bottom()));
                     let pt = ui.painter().with_clip_rect(clip);
-                    pt.text(pos2(clip.left(), r.center().y - 8.0), Align2::LEFT_CENTER, &z.name, sb(14.0), p.text.gamma_multiply(op));
+                    pt.text(pos2(clip.left(), r.center().y - 8.0), Align2::LEFT_CENTER, &z.name, sb(13.5), p.text.gamma_multiply(op));
                     pt.text(pos2(clip.left(), r.center().y + 10.0), Align2::LEFT_CENTER, if z.seats == 1 { "1 plaats".to_string() } else { format!("{} plaatsen", z.seats) }, f(11.5), p.muted.gamma_multiply(op));
                     if resp.clicked() { clicked = Some(z.id); }
                 }
@@ -328,9 +325,9 @@ impl App {
         let ctx = ui.ctx().clone();
         let p = pal(&ctx);
         let choice = self.choice();
-        card(ui, 22, |ui| {
+        card(ui, 20, |ui| {
             ui.spacing_mut().item_spacing.y = 12.0;
-            text(ui, "Jouw reservatie", bold(18.0), p.text);
+            text(ui, "Jouw reservatie", bold(15.0), p.text);
             match &choice {
                 None => {
                     para(ui, if self.cur_day.is_some() { "Kies minstens één blok." } else { "Kies een dag en je blokken. Hier zie je dan precies wat de app gaat doen." }, 14.0, p.muted);
@@ -338,22 +335,22 @@ impl App {
                 Some(c) => {
                     let multi = c.days.len() > 1;
                     let loc = self.locations.iter().find(|l| l.id == self.loc).map(|l| l.name.clone()).unwrap_or_else(|| format!("Locatie {}", self.loc));
-                    sum_row(ui, Icon::Pin, "Locatie", &loc, "");
+                    sum_row(ui, "Locatie", &loc, "");
                     let days = if multi { c.days.iter().map(|(d, n)| if c.uneven { format!("{} ({n} blokken)", fmt_day_long(d)) } else { fmt_day_long(d) }).collect::<Vec<_>>().join("\n") } else { fmt_day_long(&c.days[0].0) };
-                    sum_row(ui, Icon::Calendar, if multi { "Dagen" } else { "Dag" }, &days, "");
+                    sum_row(ui, if multi { "Dagen" } else { "Dag" }, &days, "");
                     let extra = if multi { format!("{}samen {} reservaties", if c.uneven { "" } else { "elke dag · " }, c.total) } else if c.total == 1 { "1 reservatie".into() } else { format!("{} reservaties", c.total) };
-                    sum_row(ui, Icon::Clock, "Blokken", &c.labels.join("  ·  "), &extra);
+                    sum_row(ui, "Blokken", &c.labels.join("  ·  "), &extra);
                     let fr: Vec<String> = self.friends.iter().filter(|f| self.friend_sel.contains(&f.id)).map(|f| f.name.clone()).collect();
-                    if !fr.is_empty() { sum_row(ui, Icon::People, "Met", &fr.join(", "), ""); }
+                    if !fr.is_empty() { sum_row(ui, "Met", &fr.join(", "), ""); }
                     let zc = self.zone_choice();
-                    if !zc.is_empty() { sum_row(ui, Icon::Target, if zc.len() == 1 { "Voorkeurzone" } else { "Voorkeurzones" }, &zc.iter().enumerate().map(|(i, z)| format!("{}. {}", i + 1, z.name)).collect::<Vec<_>>().join("  ·  "), "als er plaats is"); }
+                    if !zc.is_empty() { sum_row(ui, if zc.len() == 1 { "Voorkeurzone" } else { "Voorkeurzones" }, &zc.iter().enumerate().map(|(i, z)| format!("{}. {}", i + 1, z.name)).collect::<Vec<_>>().join("  ·  "), "als er plaats is"); }
                     hline(ui);
-                    egui::Frame::new().fill(p.accent_soft).corner_radius(egui::CornerRadius::same(12)).inner_margin(egui::Margin::symmetric(14, 11)).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.spacing_mut().item_spacing.y = 2.0;
-                        text(ui, "De app reserveert op", f(12.5), p.muted);
-                        para(ui, &format!("**{}**", fmt_when(c.rf)), 15.5, p.text);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 3.0;
+                        eyebrow(ui, "De app reserveert op");
+                        para(ui, &format!("**{}**", fmt_when(c.rf)), 15.0, p.text);
                     });
+                    hline(ui);
                     text(ui, "Hoe moet de app starten?", sb(13.5), p.text);
                     let a = format!("De app start zichzelf om {} en reserveert om {}. Je mag dit venster sluiten. Laat je pc aan en aan de stroom.", fmt_hm(c.rf - 10 * 60_000), fmt_hm(c.rf));
                     if mode_tile(ui, self.mode == Mode::Auto, "Automatisch", Some("aanbevolen"), &a) { self.mode = Mode::Auto; }
@@ -388,19 +385,14 @@ impl App {
     }
 }
 
-/// Regel in de samenvatting: pictogram, kleine kop en de waarde.
-fn sum_row(ui: &mut Ui, ic: Icon, label: &str, value: &str, extra: &str) {
+/// Regel in de samenvatting: klein opschrift en de waarde eronder.
+fn sum_row(ui: &mut Ui, label: &str, value: &str, extra: &str) {
     let p = pal(ui.ctx());
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 12.0;
-        ui.vertical(|ui| { ui.add_space(3.0); icon_ui(ui, 17.0, ic, p.muted); });
-        ui.vertical(|ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = 1.0;
-            text(ui, label, f(12.0), p.muted);
-            para(ui, value, 14.0, p.text);
-            if !extra.is_empty() { text(ui, extra, f(12.0), p.muted); }
-        });
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 3.0;
+        eyebrow(ui, label);
+        para(ui, value, 14.0, p.text);
+        if !extra.is_empty() { text(ui, extra, f(12.5), p.muted); }
     });
 }
 
@@ -408,19 +400,13 @@ fn sum_row(ui: &mut Ui, ic: Icon, label: &str, value: &str, extra: &str) {
 fn mode_tile(ui: &mut Ui, selected: bool, title: &str, tag: Option<&str>, desc: &str) -> bool {
     let p = pal(ui.ctx());
     let w = ui.available_width();
-    let galley = ui.painter().layout(desc.to_owned(), f(12.5), p.muted, w - 58.0);
-    let (r, resp) = tile(ui, vec2(w, galley.size().y + 50.0), selected, false);
-    let c = pos2(r.left() + 22.0, r.top() + 23.0);
-    ui.painter().circle_stroke(c, 8.0, Stroke::new(1.6, if selected { p.accent } else { mix(p.line, p.muted, 0.5) }));
-    if selected { ui.painter().circle_filled(c, 4.4, p.accent); }
-    let t = ui.painter().text(pos2(r.left() + 42.0, r.top() + 23.0), Align2::LEFT_CENTER, title, sb(14.5), p.text);
-    if let Some(tag) = tag {
-        let g = ui.painter().layout_no_wrap(tag.to_owned(), sb(11.0), p.ok);
-        let br = Rect::from_min_size(pos2(t.right() + 8.0, r.top() + 23.0 - (g.size().y + 5.0) / 2.0), g.size() + vec2(14.0, 5.0));
-        ui.painter().rect_filled(br, br.height() / 2.0, p.ok_soft);
-        ui.painter().rect_stroke(br, br.height() / 2.0, Stroke::new(1.0, Color32::TRANSPARENT), StrokeKind::Inside);
-        ui.painter().galley(br.center() - g.size() / 2.0, g, p.ok);
-    }
-    ui.painter().galley(pos2(r.left() + 42.0, r.top() + 38.0), galley, p.muted);
+    let galley = ui.painter().layout(desc.to_owned(), f(12.5), p.muted, w - 52.0);
+    let (r, resp) = tile(ui, vec2(w, galley.size().y + 48.0), selected, false);
+    let c = pos2(r.left() + 20.0, r.top() + 22.0);
+    ui.painter().circle_stroke(c, 7.5, Stroke::new(1.0, if selected { p.accent } else { p.line2 }));
+    if selected { ui.painter().circle_filled(c, 4.0, p.accent); }
+    let t = ui.painter().text(pos2(r.left() + 38.0, r.top() + 22.0), Align2::LEFT_CENTER, title, sb(14.0), p.text);
+    if let Some(tag) = tag { tag_at(ui.painter(), pos2(t.right() + 8.0, r.top() + 22.0), tag, &p); }
+    ui.painter().galley(pos2(r.left() + 38.0, r.top() + 36.0), galley, p.muted);
     resp.clicked()
 }

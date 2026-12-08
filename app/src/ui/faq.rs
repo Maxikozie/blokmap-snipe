@@ -67,11 +67,11 @@ pub fn show(ctx: &Context, open: &mut bool, sel: &mut usize) {
     let mut close = false;
     let r = egui::Modal::new(egui::Id::unique("faq"))
         .backdrop_color(Color32::from_black_alpha(if p.dark { 150 } else { 90 }))
-        .frame(egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.line)).corner_radius(egui::CornerRadius::same(16)).inner_margin(egui::Margin::same(24)).shadow(ctx.global_style().visuals.window_shadow))
+        .frame(egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.line)).corner_radius(egui::CornerRadius::same(R_MODAL)).inner_margin(egui::Margin::same(24)).shadow(float_shadow(&p)))
         .show(ctx, |ui| {
             ui.set_width(w);
             ui.horizontal(|ui| {
-                text(ui, "Hoe werkt het?", bold(21.0), p.text);
+                text(ui, "Hoe werkt het?", bold(18.0), p.text);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if button(ui, "Sluiten", Btn::Plain, false, true).clicked() { close = true; }
                 });
@@ -81,19 +81,18 @@ pub fn show(ctx: &Context, open: &mut bool, sel: &mut usize) {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for (i, (q, paras)) in FAQ.iter().enumerate() {
                     let is_open = *sel == i;
-                    let galley = ui.painter().layout_no_wrap((*q).to_owned(), sb(14.5), Color32::PLACEHOLDER);
-                    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), galley.size().y + 24.0), Sense::click());
-                    if resp.hovered() { ui.painter().rect_filled(rect, 9.0, p.surface2); ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
-                    let col = if is_open || resp.hovered() { p.accent } else { p.text };
-                    ui.painter().galley(egui::pos2(rect.left() + 10.0, rect.center().y - galley.size().y / 2.0), galley, col);
-                    let ir = egui::Rect::from_center_size(egui::pos2(rect.right() - 18.0, rect.center().y), egui::Vec2::splat(14.0));
-                    icon(ui.painter(), ir, if is_open { Icon::ChevUp } else { Icon::ChevDown }, if is_open { p.accent } else { p.muted }, 1.9);
+                    let galley = ui.painter().layout_no_wrap((*q).to_owned(), sb(14.0), Color32::PLACEHOLDER);
+                    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), galley.size().y + 22.0), Sense::click());
+                    if resp.hovered() { ui.painter().rect_filled(rect, R, p.surface2); ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+                    ui.painter().galley(egui::pos2(rect.left() + 10.0, rect.center().y - galley.size().y / 2.0), galley, p.text);
+                    let ir = egui::Rect::from_center_size(egui::pos2(rect.right() - 18.0, rect.center().y), egui::Vec2::splat(12.0));
+                    icon(ui.painter(), ir, if is_open { Icon::ChevUp } else { Icon::ChevDown }, if is_open || resp.hovered() { p.text } else { p.muted }, 1.6);
                     if resp.clicked() { *sel = if is_open { usize::MAX } else { i }; }
                     if is_open {
                         egui::Frame::new().inner_margin(egui::Margin { left: 10, right: 22, top: 2, bottom: 12 }).show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.spacing_mut().item_spacing.y = 9.0;
-                            for t in paras.iter() { para(ui, t, 14.0, p.muted); }
+                            for t in paras.iter() { para(ui, t, 13.5, p.muted); }
                         });
                     }
                     if i + 1 < FAQ.len() { hline(ui); }
