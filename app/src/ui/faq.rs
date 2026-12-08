@@ -32,11 +32,11 @@ const FAQ: &[(&str, &[&str])] = &[
         "Dagen die op een ander moment openen, plan je later apart: de app onthoudt één planning tegelijk.",
     ]),
     ("Kies ik zelf mijn tafel?", &[
-        "Je plaats niet, maar je kan wel een **voorkeur voor zones** opgeven (in de Boekentoren is elke tafel een zone). Onder de blokken klik je tot 6 zones aan, in volgorde van voorkeur. Blokmap zoekt eerst een plaats in je eerste keuze, dan in de volgende. Zijn ze allemaal vol, dan krijg je een plaats in een andere zone: een voorkeur kost je dus geen plaats.",
+        "Je plaats niet, maar je kan wel een **voorkeur voor zones** opgeven (in de Boekentoren is elke tafel een zone). Onder de blokken klik je tot 6 zones aan, in volgorde van voorkeur: op het **grondplan** (zo zie je waar ze liggen; met \"Groter tonen\" zie je het hele plan) of in de lijst eronder. Blokmap zoekt eerst een plaats in je eerste keuze, dan in de volgende. Zijn ze allemaal vol, dan krijg je een plaats in een andere zone: een voorkeur kost je dus geen plaats.",
         "Kies je niets, dan is elke zone goed. Aanvaardt Blokmap je voorkeur om een of andere reden niet, dan vraagt de app meteen opnieuw aan zonder voorkeur. Na de verdeling zie je hier (en op blokmap.com) waar je zit.",
     ]),
     ("Kan ik samen met vrienden reserveren?", &[
-        "Ja, als jullie op Blokmap **bevriend** zijn (buddies). Onder de blokken vink je ze aan. Jij reserveert dan voor de hele groep. Je vrienden moeten deze app dan niet ook gebruiken voor dezelfde blokken, anders krijg je dubbele aanvragen.",
+        "Ja, als jullie op Blokmap **bevriend** zijn (buddies). Onder de blokken vink je ze aan, **hoogstens 5**, net zoals op de site. Jij reserveert dan voor de hele groep. Je vrienden moeten deze app dan niet ook gebruiken voor dezelfde blokken, anders krijg je dubbele aanvragen.",
         "Lukt het niet met de groep (bv. groep te groot of een vriend heeft al een plaats), dan probeert de app het automatisch voor jou alleen.",
     ]),
     ("Wat als ik niet kom opdagen?", &[

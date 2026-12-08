@@ -2,11 +2,12 @@
 use super::status_view::{cfg_days_text, results_list};
 use super::theme::*;
 use super::{page, App, Job, Mode};
-use crate::api::{DaySlot, Location, UpcomingDay, Zone, MAX_ZONE_PREFS};
+use super::floorplan;
+use crate::api::{DaySlot, Location, UpcomingDay, Zone, MAX_FRIENDS, MAX_ZONE_PREFS};
 use crate::backend::{self, Scheduled};
 use crate::engine::SavedResult;
 use crate::util::*;
-use egui::{pos2, vec2, Align, Align2, Context, Layout, Rect, Stroke, StrokeKind, Ui, UiBuilder, Vec2};
+use egui::{pos2, vec2, Align, Align2, Color32, Context, CornerRadius, Layout, Margin, Rect, Stroke, StrokeKind, Ui, UiBuilder, Vec2};
 
 /// Wat er nu gekozen is.
 pub(super) struct Choice {
@@ -40,6 +41,8 @@ impl App {
     fn zone_options(&self) -> Vec<Zone> {
         self.zones.iter().filter(|z| self.day_sel.iter().any(|d| z.usable_on(d))).cloned().collect()
     }
+    /// Valt er een zone te kiezen (minstens twee)?
+    pub(super) fn has_zone_choice(&self) -> bool { self.zone_options().len() > 1 }
     /// De gekozen voorkeur (in volgorde), beperkt tot wat er te kiezen valt. Bij één zone valt er niets te kiezen.
     fn zone_choice(&self) -> Vec<Zone> {
         let opts = self.zone_options();
@@ -245,7 +248,7 @@ impl App {
         let p = pal(ui.ctx());
         ui.spacing_mut().item_spacing.y = 10.0;
         let n = self.friend_sel.len();
-        sec_head(ui, "Samen met vrienden?", &if n > 0 { format!("{n} gekozen") } else { "optioneel".into() });
+        sec_head(ui, "Samen met vrienden?", &if n > 0 { format!("{n} van {MAX_FRIENDS} gekozen") } else { format!("optioneel · hoogstens {MAX_FRIENDS}") });
         para(ui, "Je reserveert dan ook voor hen, naast elkaar als het kan. Zij hoeven zelf niets te doen en moeten deze app dus **niet** ook gebruiken voor dezelfde blokken. Komen ze niet opdagen, dan krijgen zij een strike.", 13.0, p.muted);
         let gap = 8.0;
         let (cols, w) = grid_cols(ui.available_width(), 190.0, gap);
@@ -256,13 +259,20 @@ impl App {
                 ui.spacing_mut().item_spacing.x = gap;
                 for fr in row {
                     let sel = self.friend_sel.contains(&fr.id);
-                    let (r, resp) = tile(ui, vec2(w, 44.0), sel, false);
-                    avatar_at(ui.painter(), pos2(r.left() + 24.0, r.center().y), &fr.name, 24.0, &p);
-                    let name = ui.painter().layout(fr.name.clone(), f(14.0), p.text, f32::INFINITY);
+                    let full = !sel && self.friend_sel.len() >= MAX_FRIENDS;
+                    let (r, resp) = tile(ui, vec2(w, 44.0), sel, full);
+                    let mut pt = ui.painter().clone();
+                    if full { pt.multiply_opacity(0.45); }
+                    avatar_at(&pt, pos2(r.left() + 24.0, r.center().y), &fr.name, 24.0, &p);
+                    let name = pt.layout(fr.name.clone(), f(14.0), p.text, f32::INFINITY);
                     let clip = Rect::from_min_max(pos2(r.left() + 44.0, r.top()), pos2(r.right() - 36.0, r.bottom()));
-                    ui.painter().with_clip_rect(clip).galley(pos2(clip.left(), r.center().y - name.size().y / 2.0), name, p.text);
+                    pt.with_clip_rect(clip).galley(pos2(clip.left(), r.center().y - name.size().y / 2.0), name, p.text);
                     checkbox_at(ui, pos2(r.right() - 20.0, r.center().y), sel, resp.id);
-                    if resp.clicked() { if sel { self.friend_sel.remove(&fr.id); } else { self.friend_sel.insert(fr.id.clone()); } }
+                    if resp.clicked() {
+                        if sel { self.friend_sel.remove(&fr.id); }
+                        else if full { self.toast(format!("Je kan hoogstens {MAX_FRIENDS} vrienden meenemen, net zoals op Blokmap. Klik er een weg om een andere te kiezen.")); }
+                        else { self.friend_sel.insert(fr.id.clone()); }
+                    }
                 }
             });
         }
@@ -283,10 +293,30 @@ impl App {
                 if link(ui, "Wissen", 13.0).clicked() { self.zone_sel.clear(); }
             });
         }
+        let mut clicked: Option<i64> = None;
+        let all = self.zones.clone();
+        let shown = floorplan::shown(&self.floors, &all);
+        if !shown.is_empty() {
+            if !self.floor_tab.is_some_and(|id| shown.iter().any(|&i| self.floors[i].plan.id == id)) {
+                self.floor_tab = floorplan::default_floor(&self.floors, zones, &sel);
+            }
+            ui.horizontal(|ui| {
+                floorplan::floor_tabs(ui, &self.floors, &shown, &mut self.floor_tab);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if button(ui, "Groter tonen", Btn::Plain, false, true).clicked() { self.plan_big = true; }
+                });
+            });
+            if let Some(&i) = shown.iter().find(|&&i| Some(self.floors[i].plan.id) == self.floor_tab) {
+                let max = vec2(ui.available_width(), 440.0);
+                if let Some(id) = floorplan::show(ui, &mut self.floors[i], zones, &all, &sel, max) { clicked = Some(id); }
+            }
+            text(ui, "Klik op het plan of in de lijst hieronder. Grijze vlakken kan je op je gekozen dag niet kiezen.", f(12.5), p.muted);
+        } else if self.floors_job.is_some() {
+            ui.horizontal(|ui| { spinner(ui, 16.0); text(ui, "Grondplan laden…", f(13.0), p.muted); });
+        }
         let full = n >= MAX_ZONE_PREFS;
         let gap = 8.0;
         let (cols, w) = grid_cols(ui.available_width(), 138.0, gap);
-        let mut clicked: Option<i64> = None;
         ui.spacing_mut().item_spacing.y = gap;
         for row in zones.chunks(cols) {
             ui.horizontal(|ui| {
@@ -308,17 +338,63 @@ impl App {
                 }
             });
         }
-        if let Some(id) = clicked {
-            if sel.contains(&id) {
-                self.zone_sel.retain(|x| *x != id);
-            } else if full {
-                self.toast(format!("Je koos al {MAX_ZONE_PREFS} zones, het maximum. Klik er een weg om een andere te kiezen."));
-            } else {
-                // Wat niet (meer) te kiezen valt, telt niet mee in de volgorde.
-                self.zone_sel = sel;
-                self.zone_sel.push(id);
-            }
+        if let Some(id) = clicked { self.click_zone(id); }
+    }
+
+    /// Een zone aan- of afklikken (in de lijst of op het grondplan).
+    fn click_zone(&mut self, id: i64) {
+        let sel: Vec<i64> = self.zone_choice().iter().map(|z| z.id).collect();
+        if sel.contains(&id) {
+            self.zone_sel.retain(|x| *x != id);
+        } else if sel.len() >= MAX_ZONE_PREFS {
+            self.toast(format!("Je koos al {MAX_ZONE_PREFS} zones, het maximum. Klik er een weg om een andere te kiezen."));
+        } else {
+            // Wat niet (meer) te kiezen valt, telt niet mee in de volgorde.
+            self.zone_sel = sel;
+            self.zone_sel.push(id);
         }
+    }
+
+    /// Het grondplan in een groot venster.
+    pub(super) fn plan_modal(&mut self, ctx: &Context) {
+        let p = pal(ctx);
+        let screen = ctx.content_rect();
+        let w = (screen.width() - 64.0).min(1100.0);
+        let h = (screen.height() - 190.0).max(240.0);
+        let zones = self.zone_options();
+        let all = self.zones.clone();
+        let sel: Vec<i64> = self.zone_choice().iter().map(|z| z.id).collect();
+        let shown = floorplan::shown(&self.floors, &all);
+        let loading = shown.is_empty() && (self.floors_job.is_some() || self.zones_job.is_some());
+        if (shown.is_empty() || zones.len() < 2) && !loading { self.plan_big = false; return; }
+        if !self.floor_tab.is_some_and(|id| shown.iter().any(|&i| self.floors[i].plan.id == id)) {
+            self.floor_tab = floorplan::default_floor(&self.floors, &zones, &sel);
+        }
+        let (mut close, mut clicked) = (false, None);
+        let r = egui::Modal::new(egui::Id::unique("grondplan-groot"))
+            .backdrop_color(Color32::from_black_alpha(if p.dark { 150 } else { 90 }))
+            .frame(egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.line)).corner_radius(CornerRadius::same(R_MODAL)).inner_margin(Margin::same(20)).shadow(float_shadow(&p)))
+            .show(ctx, |ui| {
+                ui.set_width(w);
+                ui.spacing_mut().item_spacing.y = 10.0;
+                ui.horizontal(|ui| {
+                    text(ui, "Grondplan", bold(18.0), p.text);
+                    ui.add_space(8.0);
+                    text(ui, &format!("{} van {MAX_ZONE_PREFS} gekozen", sel.len()), f(13.0), p.muted);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if button(ui, "Sluiten", Btn::Plain, false, true).clicked() { close = true; }
+                    });
+                });
+                if loading { ui.horizontal(|ui| { spinner(ui, 16.0); text(ui, "Grondplan laden…", f(13.0), p.muted); }); }
+                floorplan::floor_tabs(ui, &self.floors, &shown, &mut self.floor_tab);
+                if let Some(&i) = shown.iter().find(|&&i| Some(self.floors[i].plan.id) == self.floor_tab) {
+                    clicked = floorplan::show(ui, &mut self.floors[i], &zones, &all, &sel, vec2(w, h));
+                }
+                let order: Vec<String> = sel.iter().filter_map(|id| all.iter().find(|z| z.id == *id)).map(|z| z.name.clone()).collect();
+                para(ui, &if order.is_empty() { "Klik de zones aan in volgorde van voorkeur.".to_string() } else { format!("Jouw volgorde: **{}**", order.join(" → ")) }, 13.0, p.muted);
+            });
+        if close || r.should_close() { self.plan_big = false; }
+        if let Some(id) = clicked { self.click_zone(id); }
     }
 
     fn plan_summary(&mut self, ui: &mut Ui) {

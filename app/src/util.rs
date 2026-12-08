@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const VERSION: &str = "2.2";
+pub const VERSION: &str = "2.3";
 
 // ───────────────────────── fouten ─────────────────────────
 #[derive(Debug, Clone)]

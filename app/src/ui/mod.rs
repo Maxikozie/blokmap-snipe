@@ -1,5 +1,6 @@
 //! Het venster (egui): inloggen → plannen → opvolgen.
 mod faq;
+mod floorplan;
 mod login_view;
 mod plan_view;
 mod status_view;
@@ -90,6 +91,11 @@ pub struct App {
     friends_loaded: bool,
     zones: Vec<Zone>,
     zones_job: Option<Job<(i64, Vec<Zone>)>>,
+    /// Grondplan van de locatie (per verdieping), de getoonde verdieping en of het grote venster open is.
+    floors: Vec<floorplan::Floor>,
+    floors_job: Option<Job<(i64, Vec<floorplan::Floor>)>>,
+    floor_tab: Option<i64>,
+    plan_big: bool,
     /// Voorkeur voor zones, in volgorde van aanklikken.
     zone_sel: Vec<i64>,
     day_sel: BTreeSet<String>,
@@ -113,7 +119,7 @@ pub struct App {
     debug: Vec<String>,
     started: Instant,
     shot_done: bool,
-    dbg_done: [bool; 2],
+    dbg_done: [bool; 3],
     first_frame: bool,
 }
 
@@ -132,10 +138,10 @@ impl App {
             view: View::Loading, boot: None, me: None, plan: Plan::default(), plan_job: None, toast: None,
             faq_open: debug.iter().any(|d| d == "faq"), faq_sel: 0, confirm_close: false, confirm_logout: false, logout_job: None,
             login_msg: None, web: None, web_failed: false, web_request: false, noext_open: false, alt_open: debug.iter().any(|d| d == "manual"), cookie_text: String::new(), manual_job: None, manual_msg: None, edge_mode: false, edge_reading: false,
-            loc: 70, locations: Vec::new(), loc_job: None, days: None, days_job: None, friends: Vec::new(), friends_job: None, friends_loaded: false, zones: Vec::new(), zones_job: None, zone_sel: Vec::new(),
+            loc: 70, locations: Vec::new(), loc_job: None, days: None, days_job: None, friends: Vec::new(), friends_job: None, friends_loaded: false, zones: Vec::new(), zones_job: None, floors: Vec::new(), floors_job: None, floor_tab: None, plan_big: false, zone_sel: Vec::new(),
             day_sel: BTreeSet::new(), cur_day: None, slots: BTreeSet::new(), friend_sel: BTreeSet::new(), mode: Mode::Auto, submit_job: None, submit_err: None, last_dismissed: false, last: None, last_read: None,
             check_job: None, checks: None, show_log: debug.iter().any(|d| d == "log"), confirm_cancel: false, cancel_job: None, last_plan_refresh: Instant::now(),
-            debug, started: Instant::now(), shot_done: false, dbg_done: [false; 2], first_frame: true,
+            debug, started: Instant::now(), shot_done: false, dbg_done: [false; 3], first_frame: true,
         };
         app.start_boot(&cc.egui_ctx);
         app
@@ -176,6 +182,10 @@ impl App {
         // De zones horen bij de locatie. Lukt het ophalen niet, dan is er gewoon geen zonekeuze.
         self.zones.clear();
         self.zones_job = Some(Job::spawn(ctx, move || (loc, api::get_zones(loc).unwrap_or_default())));
+        // Het grondplan is een extraatje: lukt het niet, dan kies je gewoon uit de lijst.
+        self.floors.clear();
+        self.floor_tab = None;
+        self.floors_job = Some(Job::spawn(ctx, move || (loc, floorplan::load(loc))));
     }
     fn after_login(&mut self, ctx: &Context, me: Me) {
         self.toast(format!("Ingelogd als {}", me.name));
@@ -249,10 +259,14 @@ impl App {
                 self.zones = z;
             }
         }
+        if let Some((loc, f)) = take(&mut self.floors_job) {
+            if loc == self.loc { self.floors = f; }
+        }
         if let Some(f) = take(&mut self.friends_job) {
             self.friends_loaded = true;
             self.friend_sel.retain(|id| f.iter().any(|x| &x.id == id));
             if self.dbg("friends") { if let Some(x) = f.first() { self.friend_sel.insert(x.id.clone()); } }
+            if self.dbg("allfriends") { for x in f.iter().take(api::MAX_FRIENDS) { self.friend_sel.insert(x.id.clone()); } }
             self.friends = f;
         }
         if let Some(r) = take(&mut self.submit_job) {
@@ -325,7 +339,7 @@ impl eframe::App for App {
         let body = Rect::from_min_max(pos2(screen.left(), bar.bottom()), screen.max);
         self.top_bar(ui, bar);
 
-        let modal_open = self.faq_open || self.confirm_close || self.confirm_logout || self.confirm_cancel;
+        let modal_open = self.faq_open || self.confirm_close || self.confirm_logout || self.confirm_cancel || self.plan_big;
         let mut web_rect: Option<Rect> = None;
         ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
             ui.set_clip_rect(body);
@@ -338,6 +352,7 @@ impl eframe::App for App {
         });
         // Alleen voor de tests (BLOKMAP_UI): zelf het inlogvenster openen en zelf de keuze bevestigen.
         if self.view == View::Login && self.dbg("weblogin") && !self.dbg_done[0] && self.web.is_none() { self.dbg_done[0] = true; self.web_request = true; }
+        if self.view == View::Plan && self.dbg("planbig") && !self.dbg_done[2] && !self.floors.is_empty() && self.has_zone_choice() { self.dbg_done[2] = true; self.plan_big = true; }
         if self.view == View::Plan && self.dbg("submit") && !self.dbg_done[1] && self.submit_job.is_none() {
             if let Some(c) = self.choice() { self.dbg_done[1] = true; self.mode = Mode::Wait; self.submit(&ctx, &c); }
         }
@@ -410,6 +425,7 @@ impl App {
     fn overlays(&mut self, ctx: &Context) {
         let p = pal(ctx);
         if self.faq_open { faq::show(ctx, &mut self.faq_open, &mut self.faq_sel); }
+        if self.plan_big { if self.view == View::Plan { self.plan_modal(ctx); } else { self.plan_big = false; } }
         if self.confirm_close {
             let mut choice = 0;
             confirm(ctx, "close", "Er loopt een reservatie", "Sluit je de app nu, dan wordt er **niets gereserveerd**. Je mag het venster wel minimaliseren: de app werkt dan gewoon verder.", "Minimaliseren", "Toch sluiten", &mut choice);

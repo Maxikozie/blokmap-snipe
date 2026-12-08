@@ -90,7 +90,7 @@ pub fn http(r: Req) -> Res<Resp> {
     let date = hs("date").and_then(|s| parse_http_date(&s));
     let retry_after = hs("retry-after").and_then(|s| s.trim().parse::<f64>().ok());
     let set_cookies: Vec<String> = h.get_all("set-cookie").iter().filter_map(|v| v.to_str().ok().map(|s| s.to_string())).collect();
-    let text = res.body_mut().with_config().limit(8 * 1024 * 1024).read_to_string().map_err(net_err)?;
+    let text = res.body_mut().with_config().limit(16 * 1024 * 1024).read_to_string().map_err(net_err)?;
     let data = serde_json::from_str(&text).unwrap_or(Value::Null);
     Ok(Resp { status, data, text, date, retry_after, set_cookies })
 }
@@ -407,6 +407,34 @@ pub fn get_zones(loc: i64) -> Res<Vec<Zone>> {
     z.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.id.cmp(&b.id)));
     Ok(z)
 }
+/// Een verdieping op het grondplan van een locatie: een tekening (SVG) en per zone het vlak waar ze ligt.
+/// De punten van een vlak staan in de eenheden van het plan (0..width, 0..height).
+#[derive(Clone, Debug)]
+pub struct GroundPlan { pub id: i64, pub name: String, pub width: f32, pub height: f32, pub areas: Vec<PlanArea> }
+#[derive(Clone, Debug)]
+pub struct PlanArea { pub zone_id: i64, pub points: Vec<[f32; 2]> }
+/// De grondplannen van een locatie (openbaar). Plannen zonder afmetingen worden overgeslagen.
+pub fn get_ground_plans(loc: i64) -> Res<Vec<GroundPlan>> {
+    let r = get_public(&format!("/locations/{loc}/ground-plans"))?;
+    let Some(a) = r.data.as_array() else { return other(format!("grondplan ophalen mislukt (HTTP {})", r.status)); };
+    let num = |v: &Value| v.as_f64().map(|x| x as f32).filter(|x| x.is_finite());
+    let plans = a.iter().filter_map(|g| {
+        let areas = g.get("areas").and_then(|x| x.as_array()).map(|list| list.iter().filter_map(|ar| {
+            let points: Vec<[f32; 2]> = ar.get("points")?.as_array()?.iter().filter_map(|pt| Some([num(pt.get(0)?)?, num(pt.get(1)?)?])).collect();
+            (points.len() >= 3).then(|| PlanArea { zone_id: ar.get("zoneId").and_then(|x| x.as_i64()).unwrap_or(0), points })
+        }).collect()).unwrap_or_default();
+        Some(GroundPlan { id: g.get("id")?.as_i64()?, name: s(g, "name"), width: g.get("width").and_then(num)?, height: g.get("height").and_then(num)?, areas })
+    }).filter(|g| g.width > 0.0 && g.height > 0.0).collect();
+    Ok(plans)
+}
+/// De tekening van één grondplan (SVG). Sommige zijn enkele MB groot.
+pub fn get_plan_svg(loc: i64, plan: i64) -> Res<String> {
+    let r = bm(&format!("/locations/{loc}/ground-plans/{plan}/svg"), Opts { no_auth: true, timeout_ms: Some(40_000), ..Default::default() })?;
+    if !r.ok() { return other(format!("grondplan ophalen mislukt (HTTP {})", r.status)); }
+    Ok(r.text)
+}
+/// Zoveel vrienden (study buddies) laat Blokmap hoogstens meeboeken.
+pub const MAX_FRIENDS: usize = 5;
 /// De voorkeur zoals ze verstuurd mag worden: alleen zones die op die dag bestaan, zonder dubbels, hoogstens zes.
 /// Zonder zonelijst (niet kunnen ophalen) blijft de opgeslagen voorkeur staan.
 pub fn zone_prefs(wanted: &[i64], zones: Option<&[Zone]>, day: &str) -> Vec<i64> {

@@ -1,0 +1,57 @@
+# Bouwt Blokmap Reserveren op GitHub en hangt de exe aan de release.
+# Publiceer een release als pre-release (tag vX.Y); als de exe eraan hangt, wordt ze de nieuwste release.
+# Met "Run workflow" (handmatig) krijg je de exe als download bij de run, zonder release.
+name: Release bouwen
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+
+      - name: Versie nakijken
+        if: github.event_name == 'release'
+        run: |
+          v=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          tag="${GITHUB_REF_NAME#v}"
+          if [[ "$v" != "$tag" && "$v" != "$tag.0" ]]; then
+            echo "::error::Cargo.toml heeft versie $v, maar de release is $GITHUB_REF_NAME"
+            exit 1
+          fi
+
+      - name: Bouwen
+        run: cargo build --release --locked
+
+      - name: Hernoemen
+        run: cp target/release/blokmap-reserveren.exe Blokmap.Reserveren.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Blokmap.Reserveren
+          path: app/Blokmap.Reserveren.exe
+
+      - name: Aan de release hangen
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" Blokmap.Reserveren.exe --clobber
+          gh release edit "$GITHUB_REF_NAME" --prerelease=false --latest

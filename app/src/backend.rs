@@ -44,6 +44,8 @@ pub fn plan() -> Plan {
 }
 /// Bewaart de keuze. Eén dag of meerdere; de blokken kies je op één dag, voor de andere dagen gelden dezelfde uren.
 pub fn save_config(loc: i64, wanted_days: &[String], slot_ids: &[i64], friend_ids: &[String], friend_names: &[String], zone_ids: &[i64], zone_names: &[String]) -> Result<Cfg, String> {
+    // Met te veel vrienden weigert Blokmap de hele groep; de app zou dan alleen voor jou reserveren.
+    if friend_ids.len() > api::MAX_FRIENDS { return Err(format!("Je kan hoogstens {} vrienden meenemen, net zoals op Blokmap.", api::MAX_FRIENDS)); }
     let days = api::get_upcoming_days(loc).map_err(|e| e.msg())?;
     let mut wanted: Vec<String> = wanted_days.to_vec();
     wanted.sort();

@@ -17,6 +17,8 @@
 //   zonetext  idem, maar het antwoord is platte tekst in plaats van JSON
 //   zonegone  de zone "Tafel B" bestaat niet meer (een aanvraag die ze nog noemt, wordt geweigerd)
 // Zones: Tafel A–E (150–154) en een afgeschafte zone (36). zonePreferences wordt streng nagekeken.
+// MOCK_PLAN_LOC=<id> haalt de zones en grondplannen van die echte locatie op blokmap.com (om elk plan te kunnen bekijken).
+// MOCK_FRIENDS=n geeft n vrienden (standaard 1).
 // MOCK_DAYS=n geeft n kiesbare dagen die op hetzelfde moment openen (blokken 101–105, 201–205, 301–305, …).
 'use strict';
 const http = require('node:http');
@@ -36,6 +38,26 @@ const OPEN = { id: 99, day: today, startTime: '08:00:00', endTime: '10:00:00', s
 const zone = (id, nm, extra = {}) => ({ id, locationId: 70, name: { id: id + 1000, nl: nm, en: null, fr: null, de: null }, seatCount: 10, activeFrom: '2020-01-01', activeUntil: null, reservableFrom: '2020-01-01', reservableUntil: null, hasReservationSeatAssignment: true, ...extra });
 const ALLZONES = [zone(36, 'Oude leeszaal', { seatCount: 206, activeUntil: today, reservableFrom: null }), ...['C', 'A', 'E', 'B', 'D'].map((l) => zone(150 + 'ABCDE'.indexOf(l), 'Tafel ' + l))];
 const zonesNow = () => ALLZONES.filter((z) => !(SCEN === 'zonegone' && z.id === 151));
+// Grondplan: twee verdiepingen. Tafel E is een L-vorm (hol), de afgeschafte zone 36 ligt er ook op.
+const rect = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+const PLANS = [
+  { id: 5, locationId: 70, name: 'Gelijkvloers', width: 400, height: 220, areas: [
+    { zoneId: 150, points: rect(30, 40, 90, 50) }, { zoneId: 151, points: rect(140, 40, 90, 50) }, { zoneId: 152, points: rect(250, 40, 120, 50) },
+    { zoneId: 36, points: rect(30, 120, 200, 70) },
+  ] },
+  { id: 6, locationId: 70, name: '1e verdieping', width: 300, height: 300, areas: [
+    { zoneId: 153, points: rect(30, 30, 110, 60) }, { zoneId: 154, points: [[160, 30], [270, 30], [270, 270], [200, 270], [200, 100], [160, 100]] },
+  ] },
+];
+const planSvg = (pl) => `<svg xmlns="http://www.w3.org/2000/svg" width="${pl.width}mm" height="${pl.height}mm" viewBox="0 0 ${pl.width} ${pl.height}">`
+  + `<g fill="none" stroke="#000" stroke-width="2"><path d="M 10,10 H ${pl.width - 10} V ${pl.height - 10} H ${pl.width / 2 + 20} M ${pl.width / 2 - 20},${pl.height - 10} H 10 Z"/></g>`
+  + `<text x="${pl.width / 2}" y="${pl.height - 16}" font-size="10" text-anchor="middle">Ingang</text></svg>`;
+const REAL = process.env.MOCK_PLAN_LOC;
+const proxy = async (resp, path) => {
+  const r = await fetch('https://blokmap.com/api' + path, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+  resp.writeHead(r.status, { 'Content-Type': r.headers.get('content-type') || 'application/json' });
+  resp.end(Buffer.from(await r.arrayBuffer()));
+};
 const zoneReqs = []; // zonePreferences van elke aanvraag na het openingsuur
 let noZoneField = 0;
 const ME = 'me-1';
@@ -92,10 +114,18 @@ http.createServer(async (req, resp) => {
     const wk = u.searchParams.get('inWeekOf');
     return j(resp, 200, wk === today ? [OPEN, ...SLOTS] : SLOTS);
   }
+  if (REAL && (q === '/locations/70/zones' || q.startsWith('/locations/70/ground-plans'))) return proxy(resp, q.replace('/locations/70', `/locations/${REAL}`));
   if (q === '/locations/70/zones') return degraded ? j(resp, 500, { message: 'stuk' }) : j(resp, 200, zonesNow());
+  if (q === '/locations/70/ground-plans') return j(resp, 200, PLANS);
+  const gp = q.match(/^\/locations\/70\/ground-plans\/(\d+)\/svg$/);
+  if (gp) { const pl = PLANS.find((x) => x.id === Number(gp[1])); if (!pl) return err(resp, 404, 'NotFound'); resp.writeHead(200, { 'Content-Type': 'image/svg+xml' }); return resp.end(planSvg(pl)); }
   if (!authed(req)) return err(resp, 401, 'InvalidAccessToken');
   if (q === '/auth/me') return degraded ? j(resp, 500, { message: 'stuk' }) : j(resp, 200, { id: ME, username: 'tester', firstName: 'Test', lastName: 'Persoon' });
-  if (q === `/profiles/${ME}/friends`) return j(resp, 200, [{ id: 'f1', firstName: 'Test', lastName: 'Vriend', acceptedAt: '2026-01-01' }]);
+  if (q === `/profiles/${ME}/friends`) {
+    const names = ['Vriend', 'Janssens', 'Peeters', 'Maes', 'Jacobs', 'Mertens', 'Willems', 'Claes'];
+    const n = Math.max(0, Number(process.env.MOCK_FRIENDS || 1));
+    return j(resp, 200, Array.from({ length: n }, (_, i) => ({ id: 'f' + (i + 1), firstName: i ? ['Lotte', 'Arne', 'Noor', 'Wout', 'Ella', 'Milan', 'Fien'][(i - 1) % 7] : 'Test', lastName: names[i % names.length], acceptedAt: '2026-01-01' })));
+  }
   if (q === `/profiles/${ME}/reservations`) {
     if (degraded && Date.now() < T0 + 6000) return j(resp, 500, { message: 'stuk' });
     const visible = res.filter((r) => SCEN !== 'asyncvis' || Date.now() - r.made > 8000);
