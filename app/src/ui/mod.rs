@@ -1,10 +1,11 @@
-//! Het venster (egui): inloggen → plannen → opvolgen.
+//! Het venster (egui): inloggen → plannen (in drie stappen) → opvolgen; daarnaast het tabblad "Vrije plaatsen".
 mod faq;
 mod floorplan;
 mod login_view;
 mod plan_view;
 mod status_view;
 mod theme;
+mod watch_view;
 mod weblogin;
 
 use crate::api::{self, Friend, Location, Me, UpcomingDay, Zone};
@@ -13,7 +14,7 @@ use crate::engine;
 use crate::update;
 use crate::util::*;
 use crate::win;
-use egui::{pos2, vec2, Align, Color32, Context, Layout, Rect, Sense, Stroke, Ui, UiBuilder, ViewportCommand};
+use egui::{pos2, vec2, Align, Color32, Context, Layout, Rect, Sense, Stroke, Theme, Ui, UiBuilder, ViewportCommand};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex};
@@ -52,7 +53,7 @@ fn take<T: Send + 'static>(slot: &mut Option<Job<T>>) -> Option<T> {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum View { Loading, Login, Plan, Status }
+enum View { Loading, Login, Plan, Status, Watch }
 struct Boot { session: Session }
 #[derive(Clone, Copy, PartialEq)]
 enum Mode { Auto, Wait }
@@ -67,6 +68,11 @@ pub struct App {
     faq_open: bool,
     faq_sel: usize,
     confirm_close: bool,
+    /// Sluiten gevraagd terwijl er naar vrije plaatsen gekeken wordt; `allow_close` = toch sluiten.
+    confirm_close_watch: bool,
+    allow_close: bool,
+    /// Bovenaan gekozen: het tabblad "Vrije plaatsen" in plaats van "Reserveren".
+    watch_tab: bool,
     confirm_logout: bool,
     logout_job: Option<Job<Plan>>,
     // inloggen
@@ -104,6 +110,12 @@ pub struct App {
     slots: BTreeSet<i64>,
     friend_sel: BTreeSet<String>,
     mode: Mode,
+    /// Stap van het plannen: 0 = waar en wanneer, 1 = extra's, 2 = starten.
+    plan_step: usize,
+    plan_scroll_top: bool,
+    /// De test in stap 3 (op de keuze die nog niet gepland is).
+    draft_job: Option<Job<Vec<Check>>>,
+    draft_checks: Option<Vec<Check>>,
     submit_job: Option<Job<Result<Scheduled, String>>>,
     submit_err: Option<String>,
     last_dismissed: bool,
@@ -116,24 +128,32 @@ pub struct App {
     confirm_cancel: bool,
     cancel_job: Option<Job<Plan>>,
     last_plan_refresh: Instant,
-    // hulp bij het nakijken van de schermen (alleen met BLOKMAP_UI / BLOKMAP_SHOT)
+    // hulp bij het nakijken van de schermen (alleen met BLOKMAP_UI / BLOKMAP_SHOT). Vlaggen: weblogin, manual, faq, log,
+    // pickN (N dagen kiezen), zones, friends, allfriends, planbig, bottom, submit, check (test op het opvolgscherm of in
+    // stap 3), update, updbar (nep-update in de bovenbalk), watch (tabblad Vrije plaatsen), step2, step3 (die stap openen).
     debug: Vec<String>,
     started: Instant,
     shot_done: bool,
-    dbg_done: [bool; 3],
+    dbg_done: [bool; 5],
     first_frame: bool,
+    /// Start met `--watch`: het venster hoort geminimaliseerd te openen.
+    start_min: bool,
     /// Nieuwere versie op GitHub, als die er is, en het installeren ervan.
     update: Option<update::Update>,
     update_job: Option<Job<Option<update::Update>>>,
     install_job: Option<Job<Result<(), String>>>,
+    /// Alles van het scherm "Vrije plaatsen" (zie `watch_view.rs`).
+    watch: watch_view::WatchUi,
 }
 
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::install(&cc.egui_ctx);
-        match env("BLOKMAP_THEME").as_deref() {
-            Some("dark") => cc.egui_ctx.set_theme(egui::Theme::Dark),
-            Some("light") => cc.egui_ctx.set_theme(egui::Theme::Light),
+        // Thema: BLOKMAP_THEME (voor de tests) gaat voor, dan je eigen keuze, anders volgt de app Windows.
+        let saved = setting("theme").and_then(|v| v.as_str().map(str::to_string));
+        match env("BLOKMAP_THEME").or(saved).as_deref() {
+            Some("dark") => cc.egui_ctx.set_theme(Theme::Dark),
+            Some("light") => cc.egui_ctx.set_theme(Theme::Light),
             _ => {}
         }
         *lock(&CTX) = Some(cc.egui_ctx.clone());
@@ -141,13 +161,14 @@ impl App {
         let debug: Vec<String> = env("BLOKMAP_UI").map(|s| s.split(',').map(|x| x.trim().to_string()).collect()).unwrap_or_default();
         let mut app = App {
             view: View::Loading, boot: None, me: None, plan: Plan::default(), plan_job: None, toast: None,
-            faq_open: debug.iter().any(|d| d == "faq"), faq_sel: 0, confirm_close: false, confirm_logout: false, logout_job: None,
+            faq_open: debug.iter().any(|d| d == "faq"), faq_sel: 0, confirm_close: false, confirm_close_watch: false, allow_close: false, watch_tab: debug.iter().any(|d| d == "watch"), confirm_logout: false, logout_job: None,
             login_msg: None, web: None, web_failed: false, web_request: false, noext_open: false, alt_open: debug.iter().any(|d| d == "manual"), cookie_text: String::new(), manual_job: None, manual_msg: None, edge_mode: false, edge_reading: false,
             loc: 70, locations: Vec::new(), loc_job: None, days: None, days_job: None, friends: Vec::new(), friends_job: None, friends_loaded: false, zones: Vec::new(), zones_job: None, floors: Vec::new(), floors_job: None, floor_tab: None, plan_big: false, zone_sel: Vec::new(),
-            day_sel: BTreeSet::new(), cur_day: None, slots: BTreeSet::new(), friend_sel: BTreeSet::new(), mode: Mode::Auto, submit_job: None, submit_err: None, last_dismissed: false, last: None, last_read: None,
+            day_sel: BTreeSet::new(), cur_day: None, slots: BTreeSet::new(), friend_sel: BTreeSet::new(), mode: Mode::Auto, plan_step: 0, plan_scroll_top: false, draft_job: None, draft_checks: None, submit_job: None, submit_err: None, last_dismissed: false, last: None, last_read: None,
             check_job: None, checks: None, show_log: debug.iter().any(|d| d == "log"), confirm_cancel: false, cancel_job: None, last_plan_refresh: Instant::now(),
-            debug, started: Instant::now(), shot_done: false, dbg_done: [false; 3], first_frame: true,
+            debug, started: Instant::now(), shot_done: false, dbg_done: [false; 5], first_frame: true, start_min: false,
             update: None, update_job: None, install_job: None,
+            watch: watch_view::WatchUi::default(),
         };
         app.start_boot(&cc.egui_ctx);
         app.update_job = Some(Job::spawn(&cc.egui_ctx, update::check));
@@ -177,6 +198,8 @@ impl App {
         self.enter_plan(ctx);
     }
     fn enter_plan(&mut self, ctx: &Context) {
+        // Opnieuw beginnen met plannen (na een reservatie of annuleren): bij stap 1, met je vorige keuzes.
+        if self.view != View::Plan { self.plan_step = 0; self.draft_checks = None; }
         self.view = View::Plan;
         self.submit_err = None;
         if self.locations.is_empty() && self.loc_job.is_none() { self.loc_job = Some(Job::spawn(ctx, api::get_locations)); }
@@ -294,7 +317,9 @@ impl App {
                 Err(e) => self.manual_msg = Some(e),
             }
         }
-        if let Some(u) = take(&mut self.update_job) {
+        if let Some(mut u) = take(&mut self.update_job) {
+            // Alleen voor schermafdrukken van de bovenbalk (BLOKMAP_UI=updbar): doen alsof er een nieuwe versie is.
+            if self.dbg("updbar") && u.is_none() { u = Some(update::Update { tag: "v9.9".into(), version: "9.9".into() }); }
             if let (Some(u), true) = (&u, self.dbg("update")) { let u = u.clone(); self.install_job = Some(Job::spawn(ctx, move || update::install(&u))); }
             self.update = u;
         }
@@ -306,6 +331,7 @@ impl App {
             }
         }
         if let Some(c) = take(&mut self.check_job) { self.checks = Some((c, Instant::now())); }
+        if let Some(c) = take(&mut self.draft_job) { self.draft_checks = Some(c); }
         if self.checks.as_ref().map(|(_, t)| t.elapsed() > Duration::from_secs(600)).unwrap_or(false) { self.checks = None; }
         // Iemand anders (de test-aansturing) kan de login veranderd hebben.
         if self.view == View::Login && self.me.is_none() && self.web.is_none() && !self.edge_mode && self.manual_job.is_none() {
@@ -343,13 +369,28 @@ impl eframe::App for App {
             if let Ok(h) = raw_window_handle::HasWindowHandle::window_handle(frame) {
                 if let raw_window_handle::RawWindowHandle::Win32(w) = h.as_raw() { win::set_main_hwnd(w.hwnd.get()); }
             }
+            // Gestart door de taak van "Vrije plaatsen": geminimaliseerd, zonder de aandacht te stelen.
+            self.start_min = backend::WATCH_START.load(Ordering::SeqCst);
+        }
+        // Alleen in de eerste anderhalve seconde: eframe toont het venster zelf na het eerste beeld, dus het
+        // tweede beeld minimaliseert het opnieuw. Daarna blijft het venster met rust (je kan het gewoon openen).
+        if self.start_min {
+            if self.started.elapsed() > Duration::from_millis(1500) { self.start_min = false; }
+            else { win::show_main_minimized(); ctx.request_repaint(); }
         }
         self.pump(&ctx);
 
-        // Sluiten terwijl er een reservatie loopt: eerst vragen.
-        if ctx.input(|i| i.viewport().close_requested()) && engine::running() {
-            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            self.confirm_close = true;
+        // Sluiten terwijl er een reservatie loopt of naar vrije plaatsen gekeken wordt: eerst vragen.
+        if ctx.input(|i| i.viewport().close_requested()) {
+            if engine::running() {
+                ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+                self.confirm_close = true;
+            } else if crate::watch::needs_window() && !self.allow_close {
+                ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+                self.confirm_close_watch = true;
+            }
+            // Gesloten vanuit de taakbalk terwijl het venster geminimaliseerd was: de vraag moet te zien zijn.
+            if self.confirm_close || self.confirm_close_watch { ctx.send_viewport_cmd(ViewportCommand::Minimized(false)); ctx.send_viewport_cmd(ViewportCommand::Focus); }
         }
 
         let screen = ui.max_rect();
@@ -358,22 +399,33 @@ impl eframe::App for App {
         let body = Rect::from_min_max(pos2(screen.left(), bar.bottom()), screen.max);
         self.top_bar(ui, bar);
 
-        let modal_open = self.faq_open || self.confirm_close || self.confirm_logout || self.confirm_cancel || self.plan_big;
+        let modal_open = self.faq_open || self.confirm_close || self.confirm_close_watch || self.confirm_logout || self.confirm_cancel || self.plan_big;
         let mut web_rect: Option<Rect> = None;
         ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
             ui.set_clip_rect(body);
-            match self.view {
+            // Het tabblad "Vrije plaatsen" ligt over de rest, zolang je ingelogd bent.
+            let shown = if self.watch_tab && self.me.is_some() && self.view != View::Login { View::Watch } else { self.view };
+            match shown {
                 View::Loading => { spinner_at(ui, body.center(), 34.0, p.accent, p.accent_soft); }
                 View::Login => web_rect = self.view_login(ui, body),
                 View::Plan => self.view_plan(ui, body),
                 View::Status => self.view_status(ui),
+                View::Watch => self.view_watch(ui, body),
             }
         });
         // Alleen voor de tests (BLOKMAP_UI): zelf het inlogvenster openen en zelf de keuze bevestigen.
         if self.view == View::Login && self.dbg("weblogin") && !self.dbg_done[0] && self.web.is_none() { self.dbg_done[0] = true; self.web_request = true; }
         if self.view == View::Plan && self.dbg("planbig") && !self.dbg_done[2] && !self.floors.is_empty() && self.has_zone_choice() { self.dbg_done[2] = true; self.plan_big = true; }
-        if self.view == View::Plan && self.dbg("submit") && !self.dbg_done[1] && self.submit_job.is_none() {
+        if self.view == View::Plan && self.dbg("submit") && !self.dbg_done[1] && self.submit_job.is_none() && !self.extra_loading() {
             if let Some(c) = self.choice() { self.dbg_done[1] = true; self.mode = Mode::Wait; self.submit(&ctx, &c); }
+        }
+        // Schermafdrukken van stap 2 en 3 (BLOKMAP_UI=pickN,step2 / step3), en de test in stap 3 (check).
+        if self.view == View::Plan && (self.dbg("step2") || self.dbg("step3")) && !self.dbg_done[3] && !self.extra_loading() && self.floors_job.is_none() && self.choice().is_some() {
+            self.dbg_done[3] = true;
+            self.go_step(if self.dbg("step3") { 2 } else { 1 });
+        }
+        if self.view == View::Plan && self.plan_step == 2 && self.dbg("check") && !self.dbg_done[4] && self.draft_job.is_none() {
+            if let Some(c) = self.choice() { self.dbg_done[4] = true; self.start_draft_check(&ctx, &c); }
         }
         if std::mem::take(&mut self.web_request) && self.web.is_none() && self.view == View::Login {
             let area = login_view::web_area(body);
@@ -400,45 +452,84 @@ impl eframe::App for App {
         self.overlays(&ctx);
         self.debug_shot(&ctx);
         if self.view == View::Status { ctx.request_repaint_after(Duration::from_millis(200)); }
+        // Het stipje bij "Vrije plaatsen" volgt de watcher.
+        if self.me.is_some() { ctx.request_repaint_after(Duration::from_secs(1)); }
     }
 }
 
 impl App {
+    /// Bovenbalk: logo, de tabbladen, en rechts je account, bijwerken, uitleg, thema en GitHub.
+    /// Is het venster smal, dan vallen eerst je naam (blijft als tooltip op het rondje), dan de naam van de app
+    /// en dan het versienummer op de knop "Bijwerken" weg.
     fn top_bar(&mut self, ui: &mut Ui, bar: Rect) {
-        let p = pal(ui.ctx());
+        let ctx = ui.ctx().clone();
+        let p = pal(&ctx);
         ui.painter().rect_filled(bar, 0.0, p.surface);
         ui.painter().line_segment([bar.left_bottom(), bar.right_bottom()], Stroke::new(1.0, p.line));
-        let inner = bar.shrink2(vec2(20.0, 0.0));
+        let inner = bar.shrink2(vec2(16.0, 0.0));
+        let tw = |s: &str, font: egui::FontId| ui.painter().layout_no_wrap(s.to_owned(), font, Color32::PLACEHOLDER).size().x;
+        let btn_w = |s: &str| tw(s, sb(13.5)) + 24.0;
+        let me = self.me.clone().filter(|_| self.view != View::Login);
+        let tabs = me.is_some();
+        // stipjes: er wordt gekeken naar vrije plaatsen / er loopt een reservatie terwijl je het andere tabblad bekijkt
+        let dots = [engine::running() && self.watch_tab, crate::watch::running()];
+        let seg_w = if tabs { btn_w("Reserveren") + btn_w("Vrije plaatsen") + 10.0 + dots.iter().filter(|d| **d).count() as f32 * 12.0 } else { 0.0 };
+        let (gap, gap_r) = (12.0, 4.0);
+        // vaste delen
+        let left = 26.0 + if tabs { gap + 8.0 + seg_w } else { 0.0 };
+        let mut right = 32.0 * 2.0 + btn_w("Hoe werkt het?") + gap_r * 3.0;
+        if let Some(_) = &me { right += 24.0 + btn_w("Uitloggen") + gap_r * 2.0 + 14.0; }
+        let upd_full = self.update.as_ref().map(|u| format!("Bijwerken naar {}", u.version));
+        if self.update.is_some() { right += btn_w("Bijwerken") + gap_r; }
+        let mut room = inner.width() - left - right - 24.0;
+        // wat er nog bij kan, in volgorde van belang
+        let app_w = tw("Blokmap Reserveren", sb(14.5)) + 10.0;
+        let show_app = room >= app_w;
+        if show_app { room -= app_w; }
+        let name_w = me.as_ref().map(|m| tw(&m.name, f(13.5)) + 8.0).unwrap_or(0.0);
+        let show_name = me.is_some() && room >= name_w;
+        if show_name { room -= name_w; }
+        let show_upd_full = upd_full.as_ref().is_some_and(|l| room >= btn_w(l) - btn_w("Bijwerken"));
+
         ui.scope_builder(UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)), |ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
             let (r, _) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover());
             ui.painter().rect_filled(r, R, p.accent);
             icon(ui.painter(), r.shrink(5.0), Icon::Target, on_accent(&p), 1.6);
-            text(ui, "Blokmap Reserveren", sb(14.5), p.text);
+            if show_app { text(ui, "Blokmap Reserveren", sb(14.5), p.text); }
+            if tabs {
+                ui.add_space(8.0);
+                if let Some(i) = segmented(ui, &["Reserveren", "Vrije plaatsen"], self.watch_tab as usize, &dots) { self.watch_tab = i == 1; }
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.spacing_mut().item_spacing.x = gap_r;
+                if icon_button(ui, Icon::GitHub, "Broncode en nieuwe versies op GitHub").clicked() { win::open_url("https://github.com/Maxikozie/blokmap-snipe"); }
+                let dark = ctx.theme() == Theme::Dark;
+                if icon_button(ui, if dark { Icon::Sun } else { Icon::Moon }, if dark { "Licht thema" } else { "Donker thema" }).clicked() {
+                    let next = if dark { Theme::Light } else { Theme::Dark };
+                    ctx.set_theme(next);
+                    set_setting("theme", serde_json::json!(if dark { "light" } else { "dark" }));
+                }
                 if button(ui, "Hoe werkt het?", Btn::Ghost, false, true).clicked() { self.faq_open = true; }
                 if let Some(u) = self.update.clone() {
                     let busy = self.install_job.is_some();
-                    let label = if busy { "Bijwerken…".to_string() } else { format!("Bijwerken naar {}", u.version) };
-                    let tip = "Downloadt de nieuwe versie van GitHub, controleert ze en start ze op dezelfde plaats. Je login, instellingen en planning blijven.";
+                    let label = if busy { "Bijwerken…".to_string() } else if show_upd_full { format!("Bijwerken naar {}", u.version) } else { "Bijwerken".to_string() };
+                    let tip = format!("Versie {} downloaden van GitHub, controleren en op dezelfde plaats starten. Je login, instellingen en planning blijven.", u.version);
                     if button(ui, &label, Btn::Ghost, false, !busy).on_hover_text(tip).clicked() {
                         if engine::running() { self.toast("Er loopt een reservatie. Werk bij als ze klaar is."); }
                         else { self.install_job = Some(Job::spawn(ui.ctx(), move || update::install(&u))); }
                     }
                 }
-                if let Some(me) = self.me.clone() {
-                    if self.view != View::Login {
-                        if button(ui, "Uitloggen", Btn::Ghost, false, true).clicked() {
-                            if engine::running() { self.toast("Er loopt een reservatie."); }
-                            else if self.plan.scheduled() { self.confirm_logout = true; }
-                            else { self.do_logout(ui.ctx()); }
-                        }
-                        ui.add_space(8.0);
-                        text(ui, &me.name, f(13.5), p.text);
-                        ui.add_space(4.0);
-                        avatar(ui, &me.name, 24.0);
+                if let Some(me) = &me {
+                    ui.add_space(10.0);
+                    if button(ui, "Uitloggen", Btn::Ghost, false, true).clicked() {
+                        if engine::running() { self.toast("Er loopt een reservatie."); }
+                        else if self.plan.scheduled() { self.confirm_logout = true; }
+                        else { self.do_logout(ui.ctx()); }
                     }
+                    if show_name { text(ui, &me.name, f(13.5), p.text); }
+                    ui.add_space(4.0);
+                    avatar(ui, &me.name, 24.0).on_hover_text(format!("Ingelogd als {}", me.name));
                 }
             });
         });
@@ -459,8 +550,18 @@ impl App {
             confirm(ctx, "close", "Er loopt een reservatie", "Sluit je de app nu, dan wordt er **niets gereserveerd**. Je mag het venster wel minimaliseren: de app werkt dan gewoon verder.", "Minimaliseren", "Toch sluiten", &mut choice);
             match choice {
                 1 => { self.confirm_close = false; ctx.send_viewport_cmd(ViewportCommand::Minimized(true)); }
-                2 => { self.confirm_close = false; engine::cancel(); log("venster gesloten terwijl er een reservatie liep — gestopt"); std::thread::spawn(|| { sleep_ms(600); crate::quit(); }); }
+                2 => { self.confirm_close = false; engine::cancel(); log("venster gesloten terwijl er een reservatie liep — gestopt"); std::thread::spawn(|| { sleep_ms(600); crate::quit_by_user(); }); }
                 3 => self.confirm_close = false,
+                _ => {}
+            }
+        }
+        if self.confirm_close_watch {
+            let mut choice = 0;
+            confirm(ctx, "close-watch", "Er wordt nog gekeken naar vrije plaatsen", "Sluit je de app, dan **stopt het kijken** en krijg je geen melding als er een plaats vrijkomt. Minimaliseren mag wel: de app kijkt dan gewoon verder.", "Minimaliseren", "Toch sluiten", &mut choice);
+            match choice {
+                1 => { self.confirm_close_watch = false; ctx.send_viewport_cmd(ViewportCommand::Minimized(true)); }
+                2 => { self.confirm_close_watch = false; self.allow_close = true; log("venster gesloten terwijl er naar vrije plaatsen gekeken werd"); ctx.send_viewport_cmd(ViewportCommand::Close); }
+                3 => self.confirm_close_watch = false,
                 _ => {}
             }
         }
@@ -583,7 +684,10 @@ pub fn run() {
         .with_title("Blokmap Reserveren")
         .with_inner_size(env("BLOKMAP_SIZE").and_then(|s| { let (w, h) = s.split_once('x')?; Some([w.parse::<f32>().ok()?, h.parse::<f32>().ok()?]) }).unwrap_or([1080.0, 760.0]))
         .with_min_inner_size([760.0, 520.0])
-        .with_icon(load_icon());
+        .with_icon(load_icon())
+        // Gestart door de taak van "Vrije plaatsen": niet naar voren springen. De eerste beelden minimaliseren
+        // het venster (`win::show_main_minimized`).
+        .with_active(!backend::WATCH_START.load(Ordering::SeqCst));
     let mut options = eframe::NativeOptions { viewport, centered: true, ..Default::default() };
     // Een zuinige grafische kaart volstaat ruim; zo blijft een laptop koel terwijl het venster urenlang open staat.
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(s) = &mut options.wgpu_options.wgpu_setup { s.power_preference = eframe::wgpu::PowerPreference::LowPower; }

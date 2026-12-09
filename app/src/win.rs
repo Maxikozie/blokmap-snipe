@@ -6,14 +6,22 @@ use std::io::Read;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicIsize, Ordering};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
+use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
-use windows_sys::Win32::Foundation::{CloseHandle, HWND};
+use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED};
 use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, TerminateProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE};
-use windows_sys::Win32::UI::Shell::ShellExecuteW;
-use windows_sys::Win32::UI::WindowsAndMessaging::{IsIconic, MessageBoxW, SetForegroundWindow, ShowWindow, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL};
+use windows_sys::Win32::UI::Shell::{
+    ShellExecuteW, Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIIF_LARGE_ICON, NIIF_USER, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION,
+    NIN_BALLOONUSERCLICK, NIN_SELECT, NOTIFYICONDATAW, NOTIFYICON_VERSION_4,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetSystemMetrics, IsIconic, LoadIconW, LoadImageW, MessageBoxW, RegisterClassW, RegisterWindowMessageW,
+    SetForegroundWindow, ShowWindow, TranslateMessage, HICON, IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTCOLOR, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MSG,
+    SM_CXICON, SM_CXSMICON, SW_RESTORE, SW_SHOW, SW_SHOWMINNOACTIVE, SW_SHOWNORMAL, WM_APP, WM_LBUTTONDBLCLK, WNDCLASSW, WS_OVERLAPPED,
+};
 
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const DETACHED_PROCESS: u32 = 0x0000_0008;
@@ -98,6 +106,45 @@ foreach ($n in @('BlokmapReserve','BlokmapReserveMaandag')) {{ Unregister-Schedu
 }
 pub fn unschedule_task() {
     ps(&format!("Unregister-ScheduledTask -TaskName {} -Confirm:$false -ErrorAction SilentlyContinue; 'ok'", ps_quote(task_name())), Duration::from_secs(30));
+}
+
+/// De taak die "Vrije plaatsen" start als het kijkvenster begint (los van de taak van de reservatie).
+pub fn watch_task_name() -> String { format!("{}Vrij", task_name()) }
+/// Plant één start van de app (`--watch`) op `at_ms` (minstens 45 s van nu), die de pc ook wekt.
+/// Geeft het tijdstip (klok van de pc) terug. Nagekeken: Windows moet de taak echt hebben, met die start.
+pub fn schedule_watch(at_ms: i64) -> Res<String> {
+    let at = at_ms.max(now_ms() + 45_000);
+    let exe = self_exe();
+    let dir = exe.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
+    let script = format!(
+        "try {{ $ErrorActionPreference='Stop'\n\
+$a = New-ScheduledTaskAction -Execute {exe} -Argument '--watch' -WorkingDirectory {dir}\n\
+$t = New-ScheduledTaskTrigger -Once -At ([datetime]{when})\n\
+$s = New-ScheduledTaskSettingsSet -WakeToRun -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -Priority 4 -ExecutionTimeLimit ([TimeSpan]::Zero)\n\
+Register-ScheduledTask -TaskName {task} -Action $a -Trigger $t -Settings $s -Description 'Blokmap Reserveren: vrije plaatsen (eenmalig)' -Force | Out-Null\n\
+$n = (Get-ScheduledTask -TaskName {task} | Get-ScheduledTaskInfo).NextRunTime\n\
+'ok ' + $(if ($n) {{ $n.ToString('o') }} else {{ '' }}) }} catch {{ 'FOUT: ' + $_.Exception.Message }}",
+        exe = ps_quote(&exe.to_string_lossy()),
+        dir = ps_quote(&dir),
+        when = ps_quote(&fmt_local(at)),
+        task = ps_quote(&watch_task_name()),
+    );
+    let out = ps(&script, Duration::from_secs(30));
+    let last = out.lines().last().map(|l| l.trim().to_string()).unwrap_or_default();
+    let Some(next) = last.strip_prefix("ok") else {
+        let why = out.lines().find(|l| l.starts_with("FOUT: ")).map(|l| l[6..].to_string()).unwrap_or_else(|| "Windows antwoordde niet".into());
+        return other(format!("Plannen mislukt: {why}"));
+    };
+    if !parse_iso(next.trim()).map(|n| (n - at).abs() <= 90_000).unwrap_or(false) {
+        unschedule_watch();
+        return other("Plannen mislukt: Windows heeft de taak niet goed bewaard. Probeer opnieuw.");
+    }
+    let local = fmt_local(at);
+    log(format!("vrije plaatsen: start gepland voor {local}"));
+    Ok(local)
+}
+pub fn unschedule_watch() {
+    ps(&format!("Unregister-ScheduledTask -TaskName {} -Confirm:$false -ErrorAction SilentlyContinue; 'ok'", ps_quote(&watch_task_name())), Duration::from_secs(30));
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -216,9 +263,142 @@ pub fn show_main_window() -> bool {
     }
     true
 }
+/// Toont het hoofdvenster geminimaliseerd, zonder het naar voren te halen (start door de taak van "Vrije plaatsen").
+/// Geeft terug of het nu geminimaliseerd is.
+pub fn show_main_minimized() -> bool {
+    let h = main_hwnd() as HWND;
+    if h.is_null() { return false; }
+    unsafe {
+        ShowWindow(h, SW_SHOWMINNOACTIVE);
+        IsIconic(h) != 0
+    }
+}
 pub fn message_box(text: &str, warning: bool) {
     unsafe {
         MessageBoxW(std::ptr::null_mut(), wide(text).as_ptr(), wide("Blokmap Reserveren").as_ptr(), MB_OK | MB_SETFOREGROUND | if warning { MB_ICONWARNING } else { MB_ICONINFORMATION });
+    }
+}
+// ───────────────────────── meldingen (systeemvak) ─────────────────────────
+// Een pictogram in het systeemvak, van een onzichtbaar venster met een eigen draad en berichtenlus. Een
+// "ballon" van dat pictogram toont Windows 10/11 als gewone melding (toast), ook met het venster geminimaliseerd.
+// Geen registersleutels, geen snelkoppeling, geen extra crate.
+const TRAY_CB: u32 = WM_APP + 1;
+const TRAY_ID: u32 = 1;
+const NIN_KEYSELECT: u32 = NIN_SELECT | 1; // NINF_KEY
+static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
+static TRAY_ICONS: Mutex<(isize, isize)> = Mutex::new((0, 0)); // (klein, groot)
+static TRAY_START: Mutex<bool> = Mutex::new(false);
+static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
+
+fn copy_w(dst: &mut [u16], s: &str) {
+    let v: Vec<u16> = s.encode_utf16().take(dst.len() - 1).collect();
+    dst[..v.len()].copy_from_slice(&v);
+    dst[v.len()] = 0;
+}
+fn tray_data(hwnd: HWND) -> NOTIFYICONDATAW {
+    let mut d: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
+    d.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+    d.hWnd = hwnd;
+    d.uID = TRAY_ID;
+    d
+}
+/// Het pictogram van de app (bron 1 in de exe, zie build.rs), in de gevraagde grootte.
+unsafe fn app_icon(size_metric: i32) -> HICON {
+    let px = GetSystemMetrics(size_metric).max(16);
+    let h = LoadImageW(GetModuleHandleW(std::ptr::null()), 1usize as *const u16, IMAGE_ICON, px, px, LR_DEFAULTCOLOR);
+    if h.is_null() { LoadIconW(std::ptr::null_mut(), IDI_APPLICATION) } else { h as HICON }
+}
+unsafe fn tray_add(hwnd: HWND) -> bool {
+    let mut d = tray_data(hwnd);
+    d.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
+    d.uCallbackMessage = TRAY_CB;
+    d.hIcon = lock(&TRAY_ICONS).0 as HICON;
+    copy_w(&mut d.szTip, "Blokmap Reserveren");
+    if Shell_NotifyIconW(NIM_ADD, &d) == 0 { return false; }
+    d.Anonymous.uVersion = NOTIFYICON_VERSION_4;
+    Shell_NotifyIconW(NIM_SETVERSION, &d);
+    true
+}
+unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg == TRAY_CB {
+        // NOTIFYICON_VERSION_4: het soort gebeurtenis staat in het lage woord van lParam.
+        let ev = (lp as usize & 0xffff) as u32;
+        if matches!(ev, NIN_BALLOONUSERCLICK | NIN_SELECT | NIN_KEYSELECT | WM_LBUTTONDBLCLK) {
+            // Niet in deze draad: het venster tonen mag de berichtenlus van het pictogram nooit ophouden.
+            std::thread::spawn(crate::show_window);
+        }
+        return 0;
+    }
+    let tc = TASKBAR_CREATED.load(Ordering::SeqCst);
+    if tc != 0 && msg == tc {
+        tray_add(hwnd); // Verkenner herstart: pictogram opnieuw plaatsen
+        return 0;
+    }
+    DefWindowProcW(hwnd, msg, wp, lp)
+}
+/// Start (eenmalig) de draad met het onzichtbare venster en het pictogram. Geeft het venster, of None.
+fn tray() -> Option<HWND> {
+    let h = TRAY_HWND.load(Ordering::SeqCst);
+    if h != 0 { return Some(h as HWND); }
+    let mut started = lock(&TRAY_START);
+    if !*started {
+        *started = true;
+        std::thread::Builder::new().name("meldingen".into()).spawn(|| unsafe {
+            let hinst = GetModuleHandleW(std::ptr::null());
+            let class = wide("BlokmapReserverenMeldingen");
+            let mut wc: WNDCLASSW = std::mem::zeroed();
+            wc.lpfnWndProc = Some(tray_proc);
+            wc.hInstance = hinst;
+            wc.lpszClassName = class.as_ptr();
+            RegisterClassW(&wc);
+            let hwnd = CreateWindowExW(0, class.as_ptr(), wide("Blokmap Reserveren").as_ptr(), WS_OVERLAPPED, 0, 0, 0, 0, std::ptr::null_mut(), std::ptr::null_mut(), hinst, std::ptr::null());
+            if hwnd.is_null() { return; }
+            TASKBAR_CREATED.store(RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), Ordering::SeqCst);
+            *lock(&TRAY_ICONS) = (app_icon(SM_CXSMICON) as isize, app_icon(SM_CXICON) as isize);
+            tray_add(hwnd);
+            TRAY_HWND.store(hwnd as isize, Ordering::SeqCst);
+            let mut m: MSG = std::mem::zeroed();
+            while GetMessageW(&mut m, std::ptr::null_mut(), 0, 0) > 0 {
+                TranslateMessage(&m);
+                DispatchMessageW(&m);
+            }
+        }).ok()?;
+    }
+    drop(started);
+    for _ in 0..60 {
+        let h = TRAY_HWND.load(Ordering::SeqCst);
+        if h != 0 { return Some(h as HWND); }
+        sleep_ms(50);
+    }
+    None
+}
+/// Windows-melding (toast) met een titel en een tekst. Werkt ook als het venster geminimaliseerd is; een klik
+/// op de melding haalt de app naar voren (`crate::show_window`). Geeft terug of de melding getoond kon worden.
+/// Met BLOKMAP_NO_TOAST (tests) komt ze alleen in het logboek.
+pub fn notify(title: &str, body: &str) -> bool {
+    log(format!("melding: {title} — {body}"));
+    if env("BLOKMAP_NO_TOAST").is_some() { return false; }
+    let Some(hwnd) = tray() else { warn("melding tonen lukte niet (systeemvak)"); return false; };
+    unsafe {
+        let mut d = tray_data(hwnd);
+        d.uFlags = NIF_INFO;
+        copy_w(&mut d.szInfoTitle, title);
+        copy_w(&mut d.szInfo, if body.is_empty() { " " } else { body });
+        d.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
+        d.hBalloonIcon = lock(&TRAY_ICONS).1 as HICON;
+        let mut ok = Shell_NotifyIconW(NIM_MODIFY, &d) != 0;
+        if !ok && tray_add(hwnd) { ok = Shell_NotifyIconW(NIM_MODIFY, &d) != 0; } // pictogram was weg
+        if !ok { warn("melding tonen lukte niet (systeemvak)"); }
+        ok
+    }
+}
+/// Ruimt op wat de meldingen nodig hadden (het pictogram in het systeemvak). Opgeroepen net voor de app stopt.
+pub fn notify_shutdown() {
+    let h = TRAY_HWND.swap(0, Ordering::SeqCst);
+    if h == 0 { return; }
+    unsafe {
+        let d = tray_data(h as HWND);
+        Shell_NotifyIconW(NIM_DELETE, &d);
     }
 }
 /// Opent een link in de gewone browser. Alleen https en alleen bekende sites.

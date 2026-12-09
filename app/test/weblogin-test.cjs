@@ -43,6 +43,7 @@ const end = (code, msg) => { console.log(msg); try { app.kill(); } catch {} mock
   if (stats.reused) return end(1, '❌ refresh-token twee keer gebruikt: ' + JSON.stringify(stats));
   console.log('✔ sessie geldig, refresh-token niet hergebruikt (' + JSON.stringify({ refreshes: stats.refreshes, reused: stats.reused }) + ')');
   const ck = fs.readFileSync(path.join(data, 'cookies.txt'), 'utf8');
-  if (!/blokmap_refresh_token=R\d+/.test(ck)) return end(1, '❌ cookies niet bewaard');
-  end(0, '✔ cookies bewaard in de datamap');
+  // Versleuteld bewaard (Windows DPAPI): geen token leesbaar in het bestand.
+  if (!ck.startsWith('blokmap-dpapi-v1:') || /blokmap_|refresh/.test(ck)) return end(1, '❌ cookies niet (versleuteld) bewaard');
+  end(0, '✔ cookies versleuteld bewaard in de datamap');
 })();

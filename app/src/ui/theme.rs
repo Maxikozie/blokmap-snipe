@@ -175,7 +175,7 @@ pub fn para(ui: &mut Ui, s: &str, size: f32, color: Color32) -> Response {
 
 // ───────────────────────── pictogrammen ─────────────────────────
 #[derive(Clone, Copy, PartialEq)]
-pub enum Icon { Check, Cross, Info, Warn, ChevDown, ChevUp, Target, Login, Back, Lock }
+pub enum Icon { Check, Cross, Info, Warn, ChevDown, ChevUp, Target, Login, Back, Lock, Sun, Moon, GitHub }
 pub fn icon(painter: &Painter, r: Rect, ic: Icon, color: Color32, w: f32) {
     let at = |x: f32, y: f32| pos2(r.left() + x * r.width(), r.top() + y * r.height());
     let st = Stroke::new(w, color);
@@ -210,7 +210,63 @@ pub fn icon(painter: &Painter, r: Rect, ic: Icon, color: Color32, w: f32) {
             painter.rect_stroke(Rect::from_min_max(at(0.18, 0.46), at(0.82, 0.90)), r.width() * 0.10, st, StrokeKind::Middle);
             line(&[(0.32, 0.46), (0.32, 0.29), (0.39, 0.17), (0.5, 0.12), (0.61, 0.17), (0.68, 0.29), (0.68, 0.46)]);
         }
+        Icon::Sun => {
+            painter.circle_stroke(r.center(), r.width() * 0.19, st);
+            for i in 0..8 {
+                let a = i as f32 * std::f32::consts::FRAC_PI_4;
+                let (s, c) = a.sin_cos();
+                line(&[(0.5 + c * 0.32, 0.5 + s * 0.32), (0.5 + c * 0.44, 0.5 + s * 0.44)]);
+            }
+        }
+        Icon::Moon => {
+            // Sikkel: de buitenste cirkel min een verschoven cirkel, als één omtrek.
+            let (c1, r1) = (vec2(0.5, 0.5), 0.36f32);
+            let (c2, r2) = (vec2(0.70, 0.32), 0.30f32);
+            let d = (c2 - c1).length();
+            let a = (r1 * r1 - r2 * r2 + d * d) / (2.0 * d);
+            let h = (r1 * r1 - a * a).max(0.0).sqrt();
+            let u = (c2 - c1) / d;
+            let m = c1 + u * a;
+            let n = vec2(-u.y, u.x);
+            let (p1, p2) = (m + n * h, m - n * h);
+            let ang = |c: Vec2, q: Vec2| (q.y - c.y).atan2(q.x - c.x);
+            let tau = std::f32::consts::TAU;
+            // Boog van q1 naar q2 op cirkel (c, rad): de richting waarvan het midden `keep` voldoet.
+            let arc = |c: Vec2, rad: f32, q1: Vec2, q2: Vec2, keep: &dyn Fn(Vec2) -> bool| -> Vec<Vec2> {
+                let (s, e) = (ang(c, q1), ang(c, q2));
+                let mut fwd = e - s;
+                if fwd < 0.0 { fwd += tau; }
+                let span = if keep(c + vec2((s + fwd / 2.0).cos(), (s + fwd / 2.0).sin()) * rad) { fwd } else { fwd - tau };
+                (0..=24).map(|i| { let t = s + span * i as f32 / 24.0; c + vec2(t.cos(), t.sin()) * rad }).collect()
+            };
+            let outer = arc(c1, r1, p1, p2, &|q| (q - c2).length() > r2);
+            let inner = arc(c2, r2, p2, p1, &|q| (q - c1).length() < r1);
+            let pts: Vec<Pos2> = outer.iter().chain(inner.iter().skip(1).take(23)).map(|q| at(q.x, q.y)).collect();
+            painter.add(Shape::Path(PathShape::closed_line(pts, PathStroke::new(w, color))));
+        }
+        Icon::GitHub => {
+            if let Some(tex) = github_texture(painter.ctx()) {
+                painter.image(tex.id(), r, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), color);
+            }
+        }
     }
+}
+
+/// Het officiële GitHub-logo (de octocat), als SVG-pad op 16×16.
+const GITHUB_MARK: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><path fill="#ffffff" d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>"##;
+/// Het GitHub-logo als witte textuur (één keer omgezet met resvg); getekend met een kleur uit het palet erover.
+fn github_texture(ctx: &Context) -> Option<egui::TextureHandle> {
+    let id = egui::Id::unique("github-mark");
+    if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) { return Some(t); }
+    let tree = resvg::usvg::Tree::from_str(GITHUB_MARK, &resvg::usvg::Options::default(), &resvg::usvg::Resolvers::default()).ok()?;
+    let px = 64u32;
+    let mut pix = resvg::tiny_skia::Pixmap::new(px, px)?;
+    let k = px as f32 / tree.size().width();
+    resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(k, k), &mut pix.as_mut());
+    let img = egui::ColorImage::from_rgba_premultiplied([px as usize, px as usize], pix.data());
+    let tex = ctx.load_texture("github-mark", img, egui::TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
+    Some(tex)
 }
 pub fn icon_ui(ui: &mut Ui, size: f32, ic: Icon, color: Color32) -> Response {
     let (r, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
@@ -456,6 +512,7 @@ pub fn sec_head(ui: &mut Ui, title: &str, right: &str) {
     });
 }
 /// Inhoud met een marge links en rechts.
+#[allow(dead_code)]
 pub fn inset<T>(ui: &mut Ui, left: f32, right: f32, add: impl FnOnce(&mut Ui) -> T) -> T {
     let w = (ui.available_width() - left - right).max(50.0);
     ui.horizontal_top(|ui| {
@@ -463,4 +520,148 @@ pub fn inset<T>(ui: &mut Ui, left: f32, right: f32, add: impl FnOnce(&mut Ui) ->
         ui.add_space(left);
         ui.vertical(|ui| { ui.set_width(w); ui.spacing_mut().item_spacing.x = 8.0; add(ui) }).inner
     }).inner
+}
+
+// ───────────────────────── stappen, keuzes, uitleg ─────────────────────────
+/// Kleine "i" met uitleg als je erover beweegt. Voor uitleg die niet nodig is om te kiezen.
+pub fn info_tip(ui: &mut Ui, tip: &str) -> Response {
+    let p = pal(ui.ctx());
+    let (r, resp) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+    icon(ui.painter(), r.shrink(1.0), Icon::Info, if resp.hovered() { p.text } else { p.muted }, 1.3);
+    resp.on_hover_ui(|ui| { ui.set_max_width(300.0); para(ui, tip, 13.0, pal(ui.ctx()).text); })
+}
+/// Knop met alleen een pictogram (32×32, zonder rand) en uitleg als je erover beweegt.
+pub fn icon_button(ui: &mut Ui, ic: Icon, tip: &str) -> Response {
+    let p = pal(ui.ctx());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::click());
+    let h = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.1);
+    ui.painter().rect_filled(rect, R, mix(Color32::TRANSPARENT, p.accent_soft, h));
+    let s = if ic == Icon::GitHub { 17.0 } else { 18.0 };
+    icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(s)), ic, mix(p.muted, p.text, h), 1.5);
+    if resp.hovered() { ui.ctx().set_cursor_icon(CursorIcon::PointingHand); }
+    resp.on_hover_text(tip)
+}
+/// Schakelaar met een tekst erachter. De aanroeper zet de waarde om bij `.clicked()`.
+pub fn toggle(ui: &mut Ui, on: bool, label: &str) -> Response {
+    let p = pal(ui.ctx());
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), f(14.0), Color32::PLACEHOLDER);
+    let (rect, resp) = ui.allocate_exact_size(vec2(34.0 + 10.0 + galley.size().x, galley.size().y.max(20.0)), Sense::click());
+    let t = ui.ctx().animate_bool_with_time(resp.id.with("t"), on, 0.12);
+    let h = resp.hovered();
+    let track = Rect::from_min_size(pos2(rect.left(), rect.center().y - 10.0), vec2(34.0, 20.0));
+    ui.painter().rect_filled(track, 10.0, mix(if h { p.surface2 } else { p.surface }, p.accent, t));
+    ui.painter().rect_stroke(track, 10.0, Stroke::new(1.0, mix(if h { p.muted } else { p.line2 }, p.accent, t)), StrokeKind::Inside);
+    let knob = pos2(track.left() + 10.0 + 14.0 * t, track.center().y);
+    ui.painter().circle_filled(knob, 7.0, mix(p.muted, on_accent(&p), t));
+    ui.painter().galley(pos2(track.right() + 10.0, rect.center().y - galley.size().y / 2.0), galley, p.text);
+    if h { ui.ctx().set_cursor_icon(CursorIcon::PointingHand); }
+    resp
+}
+/// Gesegmenteerde keuze (tabbladen): geeft de index terug waarop geklikt is. `dots[i]` zet een stipje na de tekst
+/// (bv. "loopt nog"); `dots` mag korter zijn dan `labels`.
+pub fn segmented(ui: &mut Ui, labels: &[&str], sel: usize, dots: &[bool]) -> Option<usize> {
+    let p = pal(ui.ctx());
+    let font = sb(13.5);
+    let galleys: Vec<_> = labels.iter().map(|l| ui.painter().layout_no_wrap((*l).to_owned(), font.clone(), Color32::PLACEHOLDER)).collect();
+    let dot_w = |i: usize| if dots.get(i).copied().unwrap_or(false) { 12.0 } else { 0.0 };
+    let widths: Vec<f32> = galleys.iter().enumerate().map(|(i, g)| g.size().x + 28.0 + dot_w(i)).collect();
+    let pad = 3.0;
+    let (outer, _) = ui.allocate_exact_size(vec2(widths.iter().sum::<f32>() + pad * 2.0, 34.0), Sense::hover());
+    ui.painter().rect_filled(outer, R + 1.0, p.surface2);
+    ui.painter().rect_stroke(outer, R + 1.0, Stroke::new(1.0, p.line), StrokeKind::Inside);
+    let mut x = outer.left() + pad;
+    let mut clicked = None;
+    for (i, g) in galleys.into_iter().enumerate() {
+        let r = Rect::from_min_size(pos2(x, outer.top() + pad), vec2(widths[i], outer.height() - pad * 2.0));
+        x += widths[i];
+        let resp = ui.interact(r, ui.scope_id().with(("seg", labels[i])), Sense::click());
+        let on = i == sel;
+        if on {
+            ui.painter().rect_filled(r, R - 1.0, p.surface);
+            ui.painter().rect_stroke(r, R - 1.0, Stroke::new(1.0, p.line2), StrokeKind::Inside);
+        } else if resp.hovered() {
+            ui.painter().rect_filled(r, R - 1.0, p.accent_soft);
+        }
+        let col = if on || resp.hovered() { p.text } else { p.muted };
+        let gx = r.center().x - (g.size().x + dot_w(i)) / 2.0;
+        let gy = r.center().y - g.size().y / 2.0;
+        if dot_w(i) > 0.0 { ui.painter().circle_filled(pos2(gx + g.size().x + 8.0, r.center().y), 3.0, p.ok); }
+        ui.painter().galley(pos2(gx, gy), g, col);
+        if resp.hovered() && !on { ui.ctx().set_cursor_icon(CursorIcon::PointingHand); }
+        if resp.clicked() && !on { clicked = Some(i); }
+    }
+    clicked
+}
+/// Stappenbalk: "1 Waar en wanneer — 2 Extra — 3 Starten". Stappen vóór `cur` zijn klaar (vinkje) en aanklikbaar;
+/// `skipped[i]` toont een stap als overgeslagen (niet aanklikbaar). Geeft de aangeklikte stap terug.
+pub fn step_indicator(ui: &mut Ui, labels: &[&str], cur: usize, skipped: &[bool]) -> Option<usize> {
+    let p = pal(ui.ctx());
+    let n = labels.len();
+    let galleys: Vec<_> = labels.iter().map(|l| ui.painter().layout_no_wrap((*l).to_owned(), sb(13.5), Color32::PLACEHOLDER)).collect();
+    let item_w: Vec<f32> = galleys.iter().map(|g| 22.0 + 8.0 + g.size().x).collect();
+    let avail = ui.available_width();
+    let gap = ((avail - item_w.iter().sum::<f32>()) / (n.max(2) - 1) as f32).clamp(24.0, 72.0);
+    let total = item_w.iter().sum::<f32>() + gap * (n as f32 - 1.0);
+    let (outer, _) = ui.allocate_exact_size(vec2(total.min(avail), 28.0), Sense::hover());
+    let mut x = outer.left();
+    let mut clicked = None;
+    for (i, g) in galleys.into_iter().enumerate() {
+        let r = Rect::from_min_size(pos2(x, outer.top()), vec2(item_w[i], outer.height()));
+        let skip = skipped.get(i).copied().unwrap_or(false);
+        let done = i < cur && !skip;
+        let can = done;
+        let resp = ui.interact(r.expand(4.0), ui.scope_id().with(("step", i)), if can { Sense::click() } else { Sense::hover() });
+        let hov = can && resp.hovered();
+        let c = pos2(r.left() + 11.0, r.center().y);
+        let pt = ui.painter();
+        if i == cur {
+            pt.circle_filled(c, 11.0, p.accent);
+            let t = pt.layout_no_wrap((i + 1).to_string(), mono(12.0), on_accent(&p));
+            pt.galley(c - t.size() / 2.0, t, on_accent(&p));
+        } else if done {
+            pt.circle_filled(c, 11.0, if hov { p.surface2 } else { p.accent_soft });
+            pt.circle_stroke(c, 10.5, Stroke::new(1.0, if hov { p.muted } else { p.line2 }));
+            icon(pt, Rect::from_center_size(c, Vec2::splat(11.0)), Icon::Check, p.text, 1.6);
+        } else {
+            pt.circle_stroke(c, 10.5, Stroke::new(1.0, p.line2));
+            if skip { pt.line_segment([c - vec2(4.0, 0.0), c + vec2(4.0, 0.0)], Stroke::new(1.4, p.muted)); }
+            else {
+                let t = pt.layout_no_wrap((i + 1).to_string(), mono(12.0), p.muted);
+                pt.galley(c - t.size() / 2.0, t, p.muted);
+            }
+        }
+        let col = if i == cur || hov { p.text } else if done { mix(p.muted, p.text, 0.5) } else { p.muted };
+        let gy = r.center().y - g.size().y / 2.0;
+        let gw = g.size().x;
+        pt.galley(pos2(r.left() + 30.0, gy), g, col);
+        if hov {
+            let y = gy + 18.0;
+            pt.line_segment([pos2(r.left() + 30.0, y), pos2(r.left() + 30.0 + gw, y)], Stroke::new(1.0, p.line2));
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
+        if i + 1 < n {
+            let y = outer.center().y;
+            let (a, b) = (r.right() + 10.0, r.right() + gap - 10.0);
+            if b > a { ui.painter().line_segment([pos2(a, y), pos2(b, y)], Stroke::new(1.0, if i < cur { p.line2 } else { p.line })); }
+        }
+        if skip { resp.clone().on_hover_text("Niets om te kiezen voor deze locatie"); }
+        if can && resp.clicked() { clicked = Some(i); }
+        x += item_w[i] + gap;
+    }
+    clicked
+}
+/// Kopje van een onderdeel met een "i" voor de uitleg; rechts een korte tekst.
+pub fn sec_head_tip(ui: &mut Ui, title: &str, right: &str, tip: &str) {
+    let p = pal(ui.ctx());
+    ui.scope(|ui| {
+        ui.spacing_mut().interact_size.y = 0.0;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            text(ui, title, bold(15.0), p.text);
+            info_tip(ui, tip);
+            if !right.is_empty() {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { text(ui, right, f(12.5), p.muted); });
+            }
+        });
+    });
 }

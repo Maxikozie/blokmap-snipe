@@ -7,6 +7,19 @@ const FAQ: &[(&str, &[&str])] = &[
         "Hij doet exact wat jij op blokmap.com zou doen: op het moment dat de reservaties openen, vraagt hij namens jou de gekozen blokken aan. Hij is alleen sneller en vergeet het niet.",
         "Concreet: 90 seconden vooraf ververst hij je login en zet hij zijn klok gelijk met die van Blokmap. Op de seconde dat de wachtzaal opent, stuurt hij je aanvraag (dezelfde aanvraag als de knop \"Reserveren\" op de site). Daarna volgt hij je reservatie op tot je weet of het gelukt is.",
     ]),
+    ("Hoe plan ik een reservatie?", &[
+        "In drie stappen, bovenaan zie je waar je bent. **1. Waar en wanneer**: kies de locatie, een of meer dagen en je blokken. **2. Extra's** (mag je overslaan): vrienden die mee reserveren en een voorkeur voor zones. Heeft je locatie geen zones en heb je geen vrienden op Blokmap, dan valt deze stap weg. **3. Starten**: kijk alles na, kies hoe de app start en test of alles klaar staat.",
+        "Met **Terug** of door op een afgewerkte stap bovenaan te klikken, ga je terug. Je keuzes blijven bewaard. Een kleine **i** naast een titel geeft uitleg als je erover beweegt.",
+    ]),
+    ("Volzet: kan de app melden als er een plaats vrijkomt?", &[
+        "Ja. Open bovenaan **Vrije plaatsen**, kies de locatie, de dagen en de blokken die je wil, en van wanneer tot wanneer de app moet kijken. Zodra er op een van die blokken een plaats vrij is, krijg je een **Windows-melding**; klik erop en de app komt naar voren. Reserveren doe je dan zelf op blokmap.com. Blokken waarvoor je al een reservatie hebt, slaat de app over.",
+        "Zet je **Meteen reserveren** aan, dan neemt de app de plaats zelf zodra ze vrijkomt (met je zonevoorkeur, als je die hebt) en meldt hij of het gelukt is. Doe dat alleen voor blokken waarop je zeker komt: niet opdagen is een **strike**. Staat het uit, dan kijkt de app alleen: hij stuurt nooit een aanvraag om te testen of er plaats is.",
+        "De app moet **open blijven** zolang hij kijkt (minimaliseren mag) en je pc moet aan staan. Begint je kijkvenster pas later, dan start Windows de app op dat moment zelf.",
+    ]),
+    ("Wanneer komen er plaatsen vrij?", &[
+        "Vooral wanneer reservaties **vervallen** van wie niet incheckt. Dat gebeurt een vaste tijd na de start van elk blok (in de Boekentoren 30 minuten, in sommige andere bibliotheken 20), en dus niet alleen 's morgens. Daarnaast annuleren mensen overdag hun reservatie.",
+        "De app kijkt ongeveer elke minuut naar de bezetting die blokmap.com voor iedereen toont, en rond die vervalmomenten om de 10 seconden.",
+    ]),
     ("Hoe verdeelt Blokmap de plaatsen? (wachtzaal en loting)", &[
         "Een kwartier vóór het officiële startuur opent de **wachtzaal** (bv. 08:45 voor 09:00). Wie in die periode reserveert, komt in een **wachtrij** (status \"In de wachtrij\"). Op het startuur verdeelt Blokmap de plaatsen onder iedereen in die wachtrij. De site toont daar zelf een aftelklok voor de **loting**.",
         "Na het startuur geldt: wie eerst komt, eerst maalt, voor wat er nog over is. De app stuurt je aanvraag meteen bij de opening van de wachtzaal, zodat je zeker in de wachtrij zit. Een plaats kan niemand garanderen: zijn er meer aanvragen dan plaatsen, dan beslist de loting.",
@@ -32,15 +45,19 @@ const FAQ: &[(&str, &[&str])] = &[
         "Dagen die op een ander moment openen, plan je later apart: de app onthoudt één planning tegelijk.",
     ]),
     ("Kies ik zelf mijn tafel?", &[
-        "Je plaats niet, maar je kan wel een **voorkeur voor zones** opgeven (in de Boekentoren is elke tafel een zone). Onder de blokken klik je tot 6 zones aan, in volgorde van voorkeur: op het **grondplan** (zo zie je waar ze liggen; met \"Groter tonen\" zie je het hele plan) of in de lijst eronder. Blokmap zoekt eerst een plaats in je eerste keuze, dan in de volgende. Zijn ze allemaal vol, dan krijg je een plaats in een andere zone: een voorkeur kost je dus geen plaats.",
+        "Je plaats niet, maar je kan wel een **voorkeur voor zones** opgeven (in de Boekentoren is elke tafel een zone). In stap 2 (**Extra's**) klik je tot 6 zones aan, in volgorde van voorkeur: op het **grondplan** (zo zie je waar ze liggen; met \"Groter tonen\" zie je het hele plan) of in de lijst eronder. Grijze vlakken op het plan kan je op je gekozen dag niet kiezen. Blokmap zoekt eerst een plaats in je eerste keuze, dan in de volgende. Zijn ze allemaal vol, dan krijg je een plaats in een andere zone: een voorkeur kost je dus geen plaats.",
         "Kies je niets, dan is elke zone goed. Aanvaardt Blokmap je voorkeur om een of andere reden niet, dan vraagt de app meteen opnieuw aan zonder voorkeur. Na de verdeling zie je hier (en op blokmap.com) waar je zit.",
     ]),
     ("Kan ik samen met vrienden reserveren?", &[
-        "Ja, als jullie op Blokmap **bevriend** zijn (buddies). Onder de blokken vink je ze aan, **hoogstens 5**, net zoals op de site. Jij reserveert dan voor de hele groep. Je vrienden moeten deze app dan niet ook gebruiken voor dezelfde blokken, anders krijg je dubbele aanvragen.",
+        "Ja, als jullie op Blokmap **bevriend** zijn (buddies). In stap 2 (**Extra's**) vink je ze aan, **hoogstens 5**, net zoals op de site. Jij reserveert dan voor de hele groep, naast elkaar als het kan. Zij hoeven zelf niets te doen; komen ze niet opdagen, dan krijgen zij een strike. Je vrienden moeten deze app dan niet ook gebruiken voor dezelfde blokken, anders krijg je dubbele aanvragen.",
         "Lukt het niet met de groep (bv. groep te groot of een vriend heeft al een plaats), dan probeert de app het automatisch voor jou alleen.",
     ]),
     ("Wat als ik niet kom opdagen?", &[
-        "Dan krijg je een **strike**, per blok. Daarom reserveert de app alleen dagen die jij kiest en waarvan de reservatie nog moet openen. Kan je toch niet? Annuleer op blokmap.com bij \"Mijn reservaties\".",
+        "Dan krijg je een **strike**, per blok. Elk blok is een aparte reservatie: kies dus alleen de blokken waarop je echt komt. Daarom reserveert de app alleen dagen die jij kiest en waarvan de reservatie nog moet openen. Kan je toch niet? Annuleer op blokmap.com bij \"Mijn reservaties\".",
+    ]),
+    ("Wat doet \"Test of alles klaar staat\"?", &[
+        "De app kijkt na of je ingelogd bent en of je login geldig blijft tot de reservatie opent, of je blokken en voorkeurzones nog bestaan, of de klok van je pc juist staat en of je laptop aan de stroom hangt. Daarna doet hij een **proefaanvraag**: Blokmap weigert die nog omdat de reservatie niet open is, maar zo weet je dat de aanvraag zelf klopt. Er wordt niets gereserveerd.",
+        "Je vindt de knop in stap 3 (**Starten**), vóór je plant, en daarna op het scherm waar je de reservatie opvolgt (dan kijkt hij ook de automatische start na).",
     ]),
     ("Hoe check ik in?", &[
         "In de bib scan je de **QR-code op je tafel** met je gsm (blokmap.com, ingelogd). Dat kan vanaf 5 minuten vóór tot 30 minuten na de start van je blok. Check je niet in, dan telt dat als niet komen opdagen.",
@@ -58,10 +75,10 @@ const FAQ: &[(&str, &[&str])] = &[
         "Lukt bijwerken niet (bv. omdat de exe in een map staat waar je niet mag schrijven), dan opent de releasepagina en download je de nieuwe exe zelf. Had je dan al een planning, open de nieuwe exe en plan opnieuw. Wil je niet dat de app zoekt? Zet het hieronder uit.",
     ]),
     ("Het is misgegaan. Wat nu?", &[
-        "Open blokmap.com en reserveer meteen zelf; na de loting kan je vaak nog vrije plaatsen nemen. Bij \"Wat gebeurt er? → Details tonen\" zie je wat de app deed. Het volledige logboek staat in **%LOCALAPPDATA%\\BlokmapReserveren\\log.txt**.",
+        "Open blokmap.com en reserveer meteen zelf; na de loting kan je vaak nog vrije plaatsen nemen. Klap onderaan het opvolgscherm **Wat gebeurt er?** open: daar zie je wat de app deed. Bij elke stap onder **Verloop** staat een kleine uitleg als je erover beweegt. Het volledige logboek staat in **%LOCALAPPDATA%\\BlokmapReserveren\\log.txt**.",
     ]),
     ("Werkt dit voor andere bibliotheken?", &[
-        "Ja, voor elke Blokmap-locatie met reservaties: kies ze bovenaan bij \"Locatie\".",
+        "Ja, voor elke Blokmap-locatie met reservaties: kies ze in stap 1 bij \"Locatie\".",
     ]),
 ];
 

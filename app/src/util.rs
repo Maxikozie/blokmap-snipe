@@ -102,6 +102,23 @@ impl Files {
     /// Profiel van het losse Edge-venster (reserve-manier om in te loggen).
     pub fn login_browser() -> PathBuf { data_dir().join("login-browser") }
     pub fn ui_marker() -> PathBuf { data_dir().join("venster-start.tmp") }
+    /// Keuze van "Vrije plaatsen" (de watcher).
+    pub fn watch() -> PathBuf { data_dir().join("vrije-plaatsen.json") }
+    /// Kleine voorkeuren van het venster (bv. licht of donker).
+    pub fn settings() -> PathBuf { data_dir().join("instellingen.json") }
+}
+
+/// Eén voorkeur uit `instellingen.json` (None = niet ingesteld).
+pub fn setting(key: &str) -> Option<Value> {
+    read_json(&Files::settings())?.get(key).filter(|v| !v.is_null()).cloned()
+}
+/// Bewaart één voorkeur; `Value::Null` wist ze.
+pub fn set_setting(key: &str, v: Value) {
+    let mut all = read_json(&Files::settings()).filter(|x| x.is_object()).unwrap_or_else(|| Value::Object(Default::default()));
+    if let Some(o) = all.as_object_mut() {
+        if v.is_null() { o.remove(key); } else { o.insert(key.to_string(), v); }
+    }
+    let _ = write_atomic(&Files::settings(), &all.to_string());
 }
 
 pub fn read_json(p: &Path) -> Option<Value> {

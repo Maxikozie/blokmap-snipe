@@ -79,6 +79,21 @@ fn tally_kind(ok: usize, wait: usize, total: usize) -> Kind {
     if ok == total { Kind::Ok } else if ok > 0 || wait > 0 { Kind::Warn } else { Kind::Bad }
 }
 
+/// De uitslag van "Test of alles klaar staat": een vinkje of een kruisje per punt.
+pub(super) fn checklist(ui: &mut Ui, checks: &[backend::Check]) {
+    let p = pal(ui.ctx());
+    inner_frame(ui, Margin::symmetric(12, 12), false, |ui| {
+        ui.spacing_mut().item_spacing.y = 8.0;
+        for c in checks {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                ui.vertical(|ui| { ui.add_space(3.0); icon_ui(ui, 14.0, if c.ok { Icon::Check } else { Icon::Cross }, if c.ok { p.ok } else { p.bad }); });
+                ui.vertical(|ui| { ui.set_width(ui.available_width()); para(ui, &c.text, 13.5, p.text); });
+            });
+        }
+    });
+}
+
 impl App {
     pub(super) fn view_status(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
@@ -105,107 +120,95 @@ impl App {
         let ph = if active { e.phase } else { "scheduled" };
         let idx: i32 = match ph { "scheduled" | "starting" | "waiting" => 0, "preparing" | "armed" => 1, "firing" => 2, "queued" | "processing" => 3, "done" => 4, _ => -1 };
         let left = (rf - now).max(0);
+        let finished = matches!(ph, "done" | "error");
+        // Een fout met de sessie: dan is "Opnieuw inloggen" de hoofdknop.
+        let session_err = ph == "error" && e.error.as_deref().map(|x| { let l = x.to_lowercase(); l.contains("sessie") || l.contains("ingelogd") || l.contains("log opnieuw") }).unwrap_or(false);
 
         page(ui, 760.0, |ui| {
             ui.spacing_mut().item_spacing.y = 16.0;
-            // ── de grote klok ──
+            // ── de grote klok, wat er gepland is en de knoppen ──
             let mut relogin = false;
             card(ui, 24, |ui| {
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
-                    let label = |ui: &mut Ui, s: &str| { eyebrow(ui, s); };
-                    if ph == "done" {
-                        let ok = e.results.iter().filter(|r| matches!(r.state.as_deref(), Some("Created" | "Present"))).count();
-                        let wait = e.results.iter().filter(|r| matches!(r.state.as_deref(), Some("Queued" | "Pending"))).count();
-                        label(ui, "Klaar");
-                        big_num(ui, &format!("{ok}/{}", e.results.len()), 56.0, p.text);
-                        badge(ui, &format!("blokken gereserveerd{}", if wait > 0 { format!(" · {wait} nog in behandeling bij Blokmap") } else { String::new() }), Some(tally_kind(ok, wait, e.results.len())));
-                    } else if ph == "error" {
-                        let err = e.error.clone().unwrap_or_else(|| "Onbekende fout".into());
-                        label(ui, "Er ging iets mis");
+                ui.spacing_mut().item_spacing.y = 4.0;
+                let label = |ui: &mut Ui, s: &str| { eyebrow(ui, s); };
+                if ph == "done" {
+                    let ok = e.results.iter().filter(|r| matches!(r.state.as_deref(), Some("Created" | "Present"))).count();
+                    let wait = e.results.iter().filter(|r| matches!(r.state.as_deref(), Some("Queued" | "Pending"))).count();
+                    label(ui, "Klaar");
+                    big_num(ui, &format!("{ok}/{}", e.results.len()), 56.0, p.text);
+                    badge(ui, &format!("blokken gereserveerd{}", if wait > 0 { format!(" · {wait} nog in behandeling bij Blokmap") } else { String::new() }), Some(tally_kind(ok, wait, e.results.len())));
+                } else if ph == "error" {
+                    let err = e.error.clone().unwrap_or_else(|| "Onbekende fout".into());
+                    label(ui, "Er ging iets mis");
+                    ui.add_space(6.0);
+                    note(ui, Kind::Bad, &err);
+                    if session_err {
                         ui.add_space(6.0);
-                        note(ui, Kind::Bad, &err);
-                        let l = err.to_lowercase();
-                        if l.contains("sessie") || l.contains("ingelogd") || l.contains("log opnieuw") {
-                            ui.add_space(6.0);
-                            if button(ui, "Opnieuw inloggen", Btn::Primary, false, true).clicked() { relogin = true; }
-                        }
-                    } else if left > 0 {
-                        label(ui, if matches!(ph, "armed" | "preparing") { "Bijna! Reservatie vertrekt over" } else { "Reservatie vertrekt over" });
-                        let (h, m, s) = (left / 3_600_000, left / 60_000 % 60, left / 1000 % 60);
-                        big_num(ui, &if h > 0 { format!("{h}:{}:{}", pad2(m), pad2(s)) } else { format!("{}:{}", pad2(m), pad2(s)) }, 56.0, p.text);
-                        text(ui, &fmt_when(rf), f(14.0), p.muted);
-                    } else if ph == "queued" && draw_at > now {
-                        let l2 = draw_at - now;
-                        label(ui, "In de wachtrij — loting over");
-                        big_num(ui, &format!("{}:{}", pad2(l2 / 60_000), pad2(l2 / 1000 % 60)), 56.0, p.text);
-                        text(ui, &format!("Blokmap verdeelt de plaatsen om {}", fmt_hm(draw_at)), f(14.0), p.muted);
-                    } else {
-                        label(ui, "Bezig");
-                        ui.add_space(10.0);
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 12.0;
-                            spinner(ui, 22.0);
-                            text(ui, if ph == "firing" { "Reservatie wordt verstuurd…" } else { "Blokmap verwerkt je reservatie…" }, bold(18.0), p.text);
-                        });
-                        ui.add_space(6.0);
+                        if button(ui, "Opnieuw inloggen", Btn::Primary, false, true).clicked() { relogin = true; }
                     }
-                    if let Some(c) = &cfg {
-                        ui.add_space(12.0);
-                        hline(ui);
-                        ui.add_space(8.0);
-                        let n = c.days().iter().map(|d| d.slot_ids.len()).sum::<usize>();
-                        para(ui, &format!("{}  ·  {}  ·  {} {}", c.loc_name, cfg_days_text(c), n, if n == 1 { "blok" } else { "blokken" }), 13.5, p.muted);
-                    }
-                });
-            });
-            if relogin { engine::reset(); self.to_login(None); return; }
-
-            // ── de stappen ──
-            let step0 = if scheduled || matches!(ph, "waiting" | "starting") {
-                match (scheduled, start_at) { (true, Some(s)) => format!("Gepland — app start om {}", fmt_hm(s)), _ => "Wachten".into() }
-            } else { "Gestart".into() };
-            let steps: [(String, String); 5] = [
-                (step0, if scheduled { "Je mag dit venster sluiten. Laat je pc aan en aan de stroom.".into() } else if idx <= 0 && ph != "done" { "Laat dit venster open (minimaliseren mag) en laat je pc aan en aan de stroom.".into() } else { "De app is op tijd gestart.".into() }),
-                ("Sessie verversen".into(), format!("Om {}: verse login en klok gelijkzetten met Blokmap", fmt_time(rf - 90_000))),
-                ("Reservatie versturen".into(), format!("Om {}: de wachtzaal gaat open en je reservatie gaat de wachtrij in", fmt_time(rf))),
-                ("Loting".into(), format!("Om {} verdeelt Blokmap de plaatsen onder iedereen in de wachtrij", fmt_hm(draw_at))),
-                ("Resultaat".into(), "Je ziet hier per blok of het gelukt is".into()),
-            ];
-            card(ui, 20, |ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                let mut dots: Vec<egui::Pos2> = Vec::new();
-                for (i, (title, sub)) in steps.iter().enumerate() {
-                    let done = idx > i as i32 || ph == "done";
-                    let cur = idx == i as i32 && !done;
-                    ui.horizontal_top(|ui| {
+                } else if left > 0 {
+                    label(ui, if matches!(ph, "armed" | "preparing") { "Bijna! Reservatie vertrekt over" } else { "Reservatie vertrekt over" });
+                    let (h, m, s) = (left / 3_600_000, left / 60_000 % 60, left / 1000 % 60);
+                    big_num(ui, &if h > 0 { format!("{h}:{}:{}", pad2(m), pad2(s)) } else { format!("{}:{}", pad2(m), pad2(s)) }, 56.0, p.text);
+                    text(ui, &fmt_when(rf), f(14.0), p.muted);
+                } else if ph == "queued" && draw_at > now {
+                    let l2 = draw_at - now;
+                    label(ui, "In de wachtrij — loting over");
+                    big_num(ui, &format!("{}:{}", pad2(l2 / 60_000), pad2(l2 / 1000 % 60)), 56.0, p.text);
+                    text(ui, &format!("Blokmap verdeelt de plaatsen om {}", fmt_hm(draw_at)), f(14.0), p.muted);
+                } else {
+                    label(ui, "Bezig");
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 12.0;
-                        let (r, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
-                        dots.push(r.center());
-                        let pt = ui.painter();
-                        if done {
-                            pt.circle_filled(r.center(), 9.0, p.accent);
-                            icon(pt, r.shrink(5.5), Icon::Check, on_accent(&p), 1.6);
-                        } else if cur {
-                            pt.circle_stroke(r.center(), 8.5, Stroke::new(1.5, p.accent));
-                            pt.circle_filled(r.center(), 3.5, p.accent);
-                        } else {
-                            pt.circle_stroke(r.center(), 8.5, Stroke::new(1.0, p.line2));
-                        }
-                        ui.vertical(|ui| {
-                            ui.set_width(ui.available_width());
-                            ui.spacing_mut().item_spacing.y = 1.0;
-                            text(ui, title, sb(14.0), if done || cur { p.text } else { p.muted });
-                            para(ui, sub, 13.0, p.muted);
-                            ui.add_space(if i + 1 < steps.len() { 14.0 } else { 0.0 });
-                        });
+                        spinner(ui, 22.0);
+                        text(ui, if ph == "firing" { "Reservatie wordt verstuurd…" } else { "Blokmap verwerkt je reservatie…" }, bold(18.0), p.text);
+                    });
+                    ui.add_space(6.0);
+                }
+                if let Some(c) = &cfg {
+                    ui.add_space(14.0);
+                    let n = c.days().iter().map(|d| d.slot_ids.len()).sum::<usize>();
+                    para(ui, &format!("**{}**  ·  {}  ·  {} {}", c.loc_name, cfg_days_text(c), n, if n == 1 { "blok" } else { "blokken" }), 13.5, p.muted);
+                }
+                // Wat je nu moet doen (of laten): kort, en alleen zolang het ertoe doet.
+                if !finished && idx <= 0 {
+                    let hint = if scheduled { "Je mag dit venster sluiten. Laat je pc aan en aan de stroom." } else { "Laat dit venster open (minimaliseren mag) en je pc aan en aan de stroom." };
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        text(ui, hint, f(13.0), p.muted);
+                        info_tip(ui, if scheduled { "Een Windows-taak start de app 10 minuten vóór de opening. Lukt dat niet, dan probeert Windows het nog een paar keer. Niet afsluiten, niet herstarten en niet afmelden; vergrendelen mag." } else { "Sluit je de app, dan wordt er niets gereserveerd. De app houdt je pc wakker; niet afsluiten, niet herstarten en niet afmelden." });
                     });
                 }
-                for (i, w) in dots.windows(2).enumerate() {
-                    let done = idx > i as i32 || ph == "done";
-                    ui.painter().line_segment([pos2(w[0].x, w[0].y + 13.0), pos2(w[1].x, w[1].y - 13.0)], Stroke::new(1.0, if done { p.accent } else { p.line2 }));
+                ui.add_space(14.0);
+                hline(ui);
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    if finished {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let kind = if session_err { Btn::Plain } else { Btn::Primary };
+                            if button(ui, "Nieuwe reservatie", kind, false, true).clicked() {
+                                engine::reset();
+                                self.last_dismissed = true;
+                                self.plan = backend::Plan::default();
+                                self.plan_step = 0;
+                                if self.me.is_some() { self.enter_plan(&ctx); } else { self.to_login(None); }
+                            }
+                        });
+                    } else {
+                        let busy = self.check_job.is_some();
+                        if button(ui, if busy { "Testen…" } else if self.checks.is_some() { "Opnieuw testen" } else { "Test of alles klaar staat" }, Btn::Plain, false, !busy).clicked() { self.check_job = Some(Job::spawn(&ctx, backend::check)); }
+                        if busy { spinner(ui, 16.0); }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if button(ui, "Planning annuleren", Btn::Danger, false, self.cancel_job.is_none()).clicked() { self.confirm_cancel = true; }
+                        });
+                    }
+                });
+                if !finished {
+                    if let Some((checks, _)) = &self.checks { ui.add_space(8.0); checklist(ui, checks); }
                 }
             });
+            if relogin { engine::reset(); self.to_login(None); return; }
 
             // ── per blok ──
             if !e.results.is_empty() {
@@ -214,59 +217,68 @@ impl App {
                     sec_head(ui, "Per blok", "");
                     results_list(ui, &e.results, ("Nog niet verstuurd", None));
                     if ph == "done" {
-                        note(ui, Kind::Info, "Check je reservatie op blokmap.com. Inchecken doe je door de **QR-code op je tafel** te scannen, vanaf 5 minuten vóór tot 30 minuten na de start van je blok. Kan je niet komen? **Annuleer op tijd**, anders krijg je een strike.");
+                        note(ui, Kind::Info, "Inchecken: scan de **QR-code op je tafel**, van 5 minuten vóór tot 30 minuten na de start van je blok. Kan je niet komen? **Annuleer op tijd** op blokmap.com.");
                     }
                 });
             }
 
-            // ── controle + knoppen ──
-            let finished = matches!(ph, "done" | "error");
+            // ── het verloop: één regel per stap, de uitleg zit achter de regel ──
+            let step0 = if scheduled || matches!(ph, "waiting" | "starting") {
+                match (scheduled, start_at) { (true, Some(_)) => "App start vanzelf", _ => "Wachten" }
+            } else { "Gestart" };
+            let steps: [(&str, String, String); 5] = [
+                (step0, match (scheduled, start_at) { (true, Some(s)) => fmt_hm(s), _ => String::new() },
+                    if scheduled { "De Windows-taak start de app vanzelf. Je mag dit venster sluiten.".into() } else { "De app wacht in dit venster op de opening.".into() }),
+                ("Sessie verversen", fmt_time(rf - 90_000), "Verse login en de klok gelijkzetten met die van Blokmap.".into()),
+                ("Reservatie versturen", fmt_time(rf), "De wachtzaal gaat open en je reservatie gaat de wachtrij in.".into()),
+                ("Loting", fmt_hm(draw_at), "Blokmap verdeelt de plaatsen onder iedereen in de wachtrij.".into()),
+                ("Resultaat", String::new(), "Je ziet per blok of het gelukt is.".into()),
+            ];
             card(ui, 20, |ui| {
                 ui.spacing_mut().item_spacing.y = 10.0;
-                if !finished {
-                    sec_head(ui, "Staat alles klaar?", "");
-                    para(ui, "De app kijkt je login, je blokken, de klok en je pc na, en doet een proefaanvraag die Blokmap nog weigert omdat de reservatie niet open is.", 13.0, p.muted);
-                    if let Some((checks, _)) = &self.checks {
-                        inner_frame(ui, Margin::symmetric(12, 12), false, |ui| {
-                            ui.spacing_mut().item_spacing.y = 8.0;
-                            for c in checks {
-                                ui.horizontal_top(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 10.0;
-                                    ui.vertical(|ui| { ui.add_space(3.0); icon_ui(ui, 14.0, if c.ok { Icon::Check } else { Icon::Cross }, if c.ok { p.ok } else { p.bad }); });
-                                    ui.vertical(|ui| { ui.set_width(ui.available_width()); para(ui, &c.text, 13.5, p.text); });
-                                });
-                            }
-                        });
-                    }
-                }
-                ui.horizontal(|ui| {
-                    if finished {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if button(ui, "Nieuwe reservatie", Btn::Primary, false, true).clicked() {
-                                engine::reset();
-                                self.last_dismissed = true;
-                                self.plan = backend::Plan::default();
-                                if self.me.is_some() { self.enter_plan(&ctx); } else { self.to_login(None); }
-                            }
-                        });
-                    } else {
-                        let busy = self.check_job.is_some();
-                        if button(ui, if busy { "Testen…" } else { "Test of alles klaar staat" }, Btn::Plain, false, !busy).clicked() { self.check_job = Some(Job::spawn(&ctx, backend::check)); }
-                        if busy { spinner(ui, 16.0); }
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if button(ui, "Planning annuleren", Btn::Danger, false, self.cancel_job.is_none()).clicked() { self.confirm_cancel = true; }
-                        });
+                sec_head(ui, "Verloop", "");
+                let x0 = ui.cursor().left();
+                let mut dots: Vec<egui::Pos2> = Vec::new();
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    for (i, (title, when, tip)) in steps.iter().enumerate() {
+                        let done = idx > i as i32 || ph == "done";
+                        let cur = idx == i as i32 && !done;
+                        let (row, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
+                        let c = pos2(x0 + 10.0, row.center().y);
+                        dots.push(c);
+                        let pt = ui.painter();
+                        if done {
+                            pt.circle_filled(c, 9.0, p.accent);
+                            icon(pt, egui::Rect::from_center_size(c, vec2(9.0, 9.0)), Icon::Check, on_accent(&p), 1.6);
+                        } else if cur {
+                            pt.circle_stroke(c, 8.5, Stroke::new(1.5, p.accent));
+                            pt.circle_filled(c, 3.5, p.accent);
+                        } else {
+                            pt.circle_stroke(c, 8.5, Stroke::new(1.0, p.line2));
+                        }
+                        let g = pt.text(pos2(x0 + 32.0, row.center().y), Align2::LEFT_CENTER, *title, sb(14.0), if done || cur { p.text } else { p.muted });
+                        if !when.is_empty() { pt.text(pos2(row.right(), row.center().y), Align2::RIGHT_CENTER, when, mono(12.5), p.muted); }
+                        // klein "i" achter de titel: de uitleg van deze stap
+                        let ir = egui::Rect::from_center_size(pos2(g.right() + 12.0, row.center().y), vec2(14.0, 14.0));
+                        icon(pt, ir, Icon::Info, if resp.hovered() { p.text } else { p.line2 }, 1.2);
+                        resp.on_hover_text(tip.as_str());
                     }
                 });
+                for (i, w) in dots.windows(2).enumerate() {
+                    let done = idx > i as i32 || ph == "done";
+                    ui.painter().line_segment([pos2(w[0].x, w[0].y + 11.0), pos2(w[1].x, w[1].y - 11.0)], Stroke::new(1.0, if done { p.accent } else { p.line2 }));
+                }
             });
 
             // ── logboek ──
-            card(ui, 20, |ui| {
+            card(ui, 16, |ui| {
                 ui.spacing_mut().item_spacing.y = 10.0;
                 ui.horizontal(|ui| {
-                    text(ui, "Wat gebeurt er?", bold(15.0), p.text);
+                    let mut open = self.show_log;
+                    ui.scope(|ui| { ui.set_width(200.0); disclosure(ui, "Wat gebeurt er?", &mut open); });
+                    self.show_log = open;
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if button(ui, if self.show_log { "Details verbergen" } else { "Details tonen" }, Btn::Ghost, false, true).clicked() { self.show_log = !self.show_log; }
                         if self.show_log && link(ui, "Map met logboek openen", 13.0).clicked() { win::open_data_dir(); }
                     });
                 });
@@ -311,6 +323,7 @@ impl App {
             ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                 if button(ui, "Nieuwe reservatie", Btn::Primary, false, true).clicked() {
                     self.last_dismissed = true;
+                    self.plan_step = 0;
                     if self.me.is_some() { self.enter_plan(&ctx); } else { self.to_login(None); }
                 }
             });

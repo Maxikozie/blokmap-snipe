@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/banner.svg" alt="blokmap-snipe: a stick figure sniper aiming at a study desk" width="100%"></p>
 
-A small Windows app that books your [Blokmap](https://blokmap.com) study seat for you the moment booking opens, even while you're asleep. The interface is in Dutch.
+A small Windows app that books your [Blokmap](https://blokmap.com) study seat for you the moment booking opens, even while you're asleep. It can also watch blocks that are full and tell you when a seat frees up. The interface is in Dutch.
 
 ## Download
 
@@ -13,19 +13,25 @@ Each release also has a `SHA256SUMS.txt`. To check your download, run `Get-FileH
 ## How it works
 
 1. Open the app and click **Inloggen op Blokmap**. The real Blokmap site opens inside the app; log in with your normal account. The app notices when you're in and takes it from there. It never sees your password.
-2. Pick a location, one or more days that open at the same time, your time slots, any buddies and, if you like, up to six preferred zones (tables) in order.
-3. Choose **Automatisch**. The app adds a Windows scheduled task that wakes the PC and starts it just before booking opens, plus a few backup starts. Or choose **In dit venster wachten** and leave the window open.
-4. Click **Test of alles klaar staat** to check that everything is ready.
+2. **Waar en wanneer**: pick a location, one or more days that open at the same time, and your time slots.
+3. **Extra** (optional): add buddies and up to six preferred zones (tables) in order, from the list or the floor plan.
+4. **Starten**: choose **Automatisch** and the app adds a Windows scheduled task that wakes the PC and starts it just before booking opens, plus a few backup starts. Or choose **In dit venster wachten** and leave the window open. **Test of alles klaar staat** checks that everything is ready.
 
-At opening time the app sends one request per day and keeps track of the waiting room and the lottery. If a slot is rejected, it tries once more. Your zone preference travels with each request the way the site sends it; if Blokmap refuses it, the app asks again without one. Your login and settings stay on your own PC in `%LOCALAPPDATA%\BlokmapReserveren`. Besides blokmap.com, the app only contacts GitHub, to see whether a newer version exists (you can turn that off under *Hoe werkt het?*).
+At opening time the app sends one request per day and keeps track of the waiting room and the lottery. If a slot is rejected, it tries once more. Your zone preference travels with each request the way the site sends it; if Blokmap refuses it, the app asks again without one. Your login and settings stay on your own PC in `%LOCALAPPDATA%\BlokmapReserveren`; the login tokens in there are encrypted with Windows DPAPI, so only your own Windows account can read them. Besides blokmap.com, the app only contacts GitHub, to see whether a newer version exists (you can turn that off under *Hoe werkt het?*).
 
 If Google or Microsoft refuse to sign you in inside the app, open **Lukt het niet?** on the login screen: you can log in through a separate Edge window or paste your cookies by hand.
+
+## Free seats (Vrije plaatsen)
+
+Is a block full? Seats come back during the day: reservations lapse when people don't check in on time, and others delete theirs. Open the **Vrije plaatsen** tab, pick the location, days and blocks you want, and set from when until when the app should look. It reads Blokmap's public seat counts about once a minute, and every 10 seconds around the moment unclaimed reservations lapse (the end of the check-in period after each block starts). When a seat is free you get a Windows notification; click it to bring the app to the front and book on blokmap.com.
+
+Switch on **Meteen reserveren** and the app books the seat itself, with your zone preference, and tells you the result. Use that only for blocks you will attend. Without it the app only reads; it never sends a reservation to find out whether there is room. The app has to stay open while it watches (minimised is fine). If the window starts later, Windows starts the app at that time.
 
 ## Requirements
 
 - Windows 10 or 11 with the WebView2 runtime. Windows 11 has it built in, and so does an up-to-date Windows 10.
 - Microsoft Edge only for the fallback login.
-- At opening time the PC must be on and online, so don't let it sleep or hibernate.
+- At opening time, and while the app watches for free seats, the PC must be on and online, so don't let it sleep or hibernate.
 
 ## Build from source
 
@@ -38,9 +44,10 @@ cargo build                       # debug build, used by the tests by default
 node test/run-test.cjs simple     # booking engine against the mock
 node test/ui-test.cjs             # the real window from login to result
 node test/update-test.cjs         # the updater against a fake GitHub release
+node test/watch-test.cjs          # the free-seat watcher: a full block frees up
 ```
 
-Set `APP_EXE` to test another exe. The source is in `app/src`: `engine.rs` is the booking engine, `api.rs` the Blokmap client, `win.rs` the scheduled task and keep-awake, `update.rs` the version check and updater, and `ui/` the window (egui).
+Set `APP_EXE` to test another exe. The source is in `app/src`: `engine.rs` is the booking engine, `watch.rs` the free-seat watcher, `api.rs` the Blokmap client, `win.rs` the scheduled tasks, keep-awake and notifications, `update.rs` the version check and updater, and `ui/` the window (egui).
 
 ## Releasing
 

@@ -2,6 +2,19 @@
 
 All notable changes to Blokmap Reserveren. Download any version from the [releases page](https://github.com/Maxikozie/blokmap-snipe/releases). Versions follow `MAJOR.MINOR` (a patch number is added for bug-fix-only releases).
 
+## [2.5] - 2026-12-09
+
+A notification when a seat frees up, and a calmer window.
+
+- **Vrije plaatsen.** A new screen for blocks that are full. Pick a location, days, blocks and a time window; the app reads Blokmap's public seat counts about once a minute and shows a Windows notification as soon as a seat is free. Click the notification to bring the app to the front. Blocks you already have a reservation for are skipped.
+- Around the moment unclaimed reservations lapse, the app looks every 10 seconds. That moment is the end of the check-in period after each block starts (for example 9:20 or 9:30 for a 9:00 block, depending on the library), not only in the morning.
+- **Meteen reserveren** (optional): the app books the seat itself the moment it is free, with your zone preference, and tells you how it went. Only switch it on for blocks you will attend: a no-show earns you a strike. Without it the app only reads and never sends a reservation.
+- The app has to stay open while it watches; minimised is fine. Closing it stops the watch (it asks first). If the window starts later, Windows starts the app at that time, minimised.
+- **Planning in three steps**: *Waar en wanneer*, *Extra* (buddies and zones, can be skipped) and *Starten*, with one main button per screen. Tabs at the top switch between *Reserveren* and *Vrije plaatsen*.
+- Less text on screen: explanations moved to *Hoe werkt het?* and to tooltips. The follow-up screen got the same clean-up.
+- **Light or dark** with one click in the top bar (it follows Windows until you choose), and a GitHub button that opens this repository.
+- Your Blokmap login is now stored encrypted on disk (Windows DPAPI, tied to your Windows account). An existing login is converted on the first start, so you stay logged in after updating.
+
 ## [2.4] - 2026-12-08
 
 Updates from inside the app.

@@ -104,14 +104,119 @@ pub fn download(url: &str, limit: u64) -> Res<Vec<u8>> {
 }
 
 // ───────────────────────── cookies ─────────────────────────
+// Het inlogbewijs staat versleuteld op schijf met Windows DPAPI (CryptProtectData, alleen voor deze
+// Windows-gebruiker). Geen eigen sleutels of wachtwoorden: Windows beheert de sleutel. Het bestand is
+// `CK_MARK` + base64 van het DPAPI-blok, zodat een versleuteld en een (oud) leesbaar bestand nooit verward worden.
+// Een leesbaar bestand (van v2.4 of ouder) wordt bij het eerste lezen meteen versleuteld bewaard.
+const CK_MARK: &str = "blokmap-dpapi-v1:";
+static CK_LOCK: Mutex<()> = Mutex::new(());
+static CK_BAD_LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// DPAPI voor de huidige Windows-gebruiker, zonder ooit een venster te tonen. None = mislukt.
+fn dpapi(data: &[u8], protect: bool) -> Option<Vec<u8>> {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB};
+    let input = CRYPT_INTEGER_BLOB { cbData: u32::try_from(data.len()).ok()?, pbData: data.as_ptr() as *mut u8 };
+    let mut out = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
+    let ok = unsafe {
+        if protect {
+            let descr = crate::win::wide("Blokmap Reserveren");
+            CryptProtectData(&input, descr.as_ptr(), std::ptr::null(), std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out)
+        } else {
+            CryptUnprotectData(&input, std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out)
+        }
+    };
+    if ok == 0 || out.pbData.is_null() { return None; }
+    let v = unsafe { std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec() };
+    unsafe { LocalFree(out.pbData as _); }
+    Some(v)
+}
+/// "naam=waarde; …" → de inhoud van het bestand (versleuteld). None = DPAPI werkte niet.
+fn seal_cookie(c: &str) -> Option<String> {
+    let blob = dpapi(c.trim().as_bytes(), true)?;
+    Some(format!("{CK_MARK}{}\n", base64::engine::general_purpose::STANDARD.encode(blob)))
+}
+/// De inhoud van het bestand → "naam=waarde; …". `Err(())` = versleuteld maar niet te ontsleutelen.
+fn open_cookie(file: &str) -> Result<String, ()> {
+    let b64 = file.trim().strip_prefix(CK_MARK).ok_or(())?;
+    let blob = base64::engine::general_purpose::STANDARD.decode(b64.trim()).map_err(|_| ())?;
+    let plain = dpapi(&blob, false).ok_or(())?;
+    String::from_utf8(plain).map(|s| s.trim().to_string()).map_err(|_| ())
+}
+/// Overschrijft de inhoud van een bestand ter plaatse met nullen (voor het oude, leesbare inlogbewijs).
+fn wipe_in_place(p: &std::path::Path) {
+    use std::io::Write;
+    let Ok(len) = std::fs::metadata(p).map(|m| m.len()) else { return };
+    if let Ok(mut f) = std::fs::OpenOptions::new().write(true).open(p) {
+        let _ = f.write_all(&vec![0u8; len as usize]);
+        let _ = f.sync_all();
+    }
+}
+fn write_cookie_file(c: &str, wipe_old: bool) {
+    let p = Files::cookies();
+    let Some(content) = seal_cookie(c) else {
+        // Zonder DPAPI geen inlogbewijs op schijf: liever opnieuw inloggen dan het leesbaar bewaren.
+        error("inlogbewijs kon niet versleuteld worden (Windows-beveiliging) — het wordt niet bewaard");
+        return;
+    };
+    if !wipe_old { let _ = write_atomic(&p, &content); return; }
+    // Eerst het versleutelde bestand volledig klaarzetten, dan pas het leesbare wissen en vervangen.
+    let mut t = p.as_os_str().to_owned();
+    t.push(".tmp");
+    let t = std::path::PathBuf::from(t);
+    if std::fs::write(&t, &content).is_err() { let _ = write_atomic(&p, &content); return; }
+    if let Ok(f) = std::fs::File::open(&t) { let _ = f.sync_all(); }
+    wipe_in_place(&p);
+    for _ in 0..20 {
+        if std::fs::rename(&t, &p).is_ok() { return; }
+        sleep_ms(15);
+    }
+    let _ = std::fs::write(&p, &content);
+    let _ = std::fs::remove_file(&t);
+}
 pub fn load_cookie() -> String {
-    std::fs::read_to_string(Files::cookies()).map(|s| s.trim().to_string()).unwrap_or_default()
+    let _g = lock(&CK_LOCK);
+    let Ok(mut raw) = std::fs::read_to_string(Files::cookies()) else { return String::new() };
+    let blank = |s: &str| s.trim_matches(|c: char| c.is_whitespace() || c == '\0').is_empty();
+    if blank(&raw) {
+        // Leeg of alleen nullen: het versleutelen werd onderbroken net voor het vervangen. Het versleutelde
+        // bestand staat dan nog klaar onder zijn tijdelijke naam.
+        let mut t = Files::cookies().into_os_string();
+        t.push(".tmp");
+        match std::fs::read_to_string(&t) {
+            Ok(s) if s.starts_with(CK_MARK) => { let _ = std::fs::rename(&t, Files::cookies()); raw = s; }
+            _ => return String::new(),
+        }
+    }
+    let raw = raw.trim();
+    if raw.starts_with(CK_MARK) {
+        return match open_cookie(raw) {
+            Ok(c) => { CK_BAD_LOGGED.store(false, std::sync::atomic::Ordering::SeqCst); c }
+            Err(()) => {
+                // Kapot bestand of een andere Windows-gebruiker: gewoon uitgelogd (het loginscherm verschijnt).
+                if !CK_BAD_LOGGED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    warn("je opgeslagen login kon niet gelezen worden (ander Windows-account of beschadigd bestand) — log opnieuw in");
+                }
+                String::new()
+            }
+        };
+    }
+    // Nog leesbaar (van een oudere versie of een test): meteen versleuteld bewaren en het leesbare overschrijven.
+    let c = raw.to_string();
+    write_cookie_file(&c, true);
+    log("opgeslagen login versleuteld (Windows DPAPI)");
+    c
 }
 pub fn save_cookie(c: &str) {
-    let _ = write_atomic(&Files::cookies(), &format!("{}\n", c.trim()));
+    let _g = lock(&CK_LOCK);
+    write_cookie_file(c, false);
 }
 pub fn delete_cookie() {
+    let _g = lock(&CK_LOCK);
     let _ = std::fs::remove_file(Files::cookies());
+    let mut t = Files::cookies().into_os_string();
+    t.push(".tmp");
+    let _ = std::fs::remove_file(t);
 }
 /// "a=1; b=2" → lijst in dezelfde volgorde.
 pub fn cookie_jar(s: &str) -> Vec<(String, String)> {
@@ -318,6 +423,57 @@ pub fn get_slots(loc: i64, day: &str) -> Res<Vec<Slot>> {
     Ok(v)
 }
 
+/// Een openingsblok met de bezetting van nu (voor "Vrije plaatsen"). Los van `Slot`, dat de motor zelf opbouwt.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SlotStats {
+    pub id: i64,
+    pub day: String,
+    pub start_time: String,
+    pub end_time: String,
+    pub starts_at: Option<i64>,
+    pub ends_at: Option<i64>,
+    pub reservable_from: Option<i64>,
+    /// Reserveerbare (gedeelde) plaatsen en hoeveel er nu vrij zijn; None = Blokmap gaf geen cijfers.
+    pub seats: Option<i64>,
+    pub free: Option<i64>,
+}
+impl SlotStats {
+    pub fn start(&self) -> String { self.start_time.chars().take(5).collect() }
+    pub fn end(&self) -> String { self.end_time.chars().take(5).collect() }
+    pub fn label(&self) -> String { format!("{}–{}", self.start(), self.end()) }
+    fn from(v: &Value) -> Option<SlotStats> {
+        let id = v.get("id")?.as_i64()?;
+        let (day, start_time, end_time) = (s(v, "day"), s(v, "startTime"), s(v, "endTime"));
+        let starts_at = v.get("startsAt").and_then(parse_iso_v).or_else(|| bxl_ms(&day, &start_time));
+        let ends_at = v.get("endsAt").and_then(parse_iso_v).or_else(|| {
+            // Zonder einde: de duur uit de uren, opgeteld bij de start (zo blijft het consistent met startsAt).
+            let (a, b) = (bxl_ms(&day, &start_time)?, bxl_ms(&day, &end_time)?);
+            Some(starts_at? + (b - a).max(0))
+        });
+        let st = v.get("stats").filter(|x| x.is_object());
+        let seats = st.and_then(|x| x.get("sharedSeatCount")).and_then(|x| x.as_i64());
+        let occ = st.and_then(|x| x.get("sharedOccupancy")).and_then(|x| x.as_i64());
+        let free = match (seats, occ) { (Some(a), Some(b)) => Some((a - b).max(0)), _ => None };
+        Some(SlotStats { id, day, start_time, end_time, starts_at, ends_at, reservable_from: v.get("reservableFrom").and_then(parse_iso_v), seats, free })
+    }
+}
+/// "2026-12-10" + "09:00:00" (klok in Brussel) → ms.
+fn bxl_ms(day: &str, time: &str) -> Option<i64> {
+    let t: String = time.chars().take(8).collect();
+    let t = if t.len() == 5 { format!("{t}:00") } else { t };
+    let n = chrono::NaiveDateTime::parse_from_str(&format!("{day} {t}"), "%Y-%m-%d %H:%M:%S").ok()?;
+    let naive = n.and_utc().timestamp_millis();
+    Some(naive - bxl_offset_ms(naive - 3_600_000))
+}
+/// Antwoord op de openingsuren met bezetting. `slots` = None bij een fout (zie `status` en `retry_after`).
+pub struct StatsResp { pub status: u16, pub retry_after: Option<f64>, pub slots: Option<Vec<SlotStats>> }
+/// De openingsuren van een hele week met hun bezetting (openbaar, alleen lezen; geen login nodig).
+pub fn opening_times_stats(loc: i64, week_of: &str) -> Res<StatsResp> {
+    let r = get_public(&format!("/locations/{loc}/opening-times?inWeekOf={week_of}&openingTimeStatsIncludes[]=stats"))?;
+    let slots = if r.ok() { r.data.as_array().map(|a| a.iter().filter_map(SlotStats::from).collect()) } else { None };
+    Ok(StatsResp { status: r.status, retry_after: r.retry_after, slots })
+}
+
 #[derive(Clone, Serialize, Debug)]
 pub struct DaySlot { pub id: i64, pub start: String, pub end: String, #[serde(rename = "reservableFrom")] pub reservable_from: String }
 impl DaySlot { pub fn label(&self) -> String { format!("{}–{}", self.start, self.end) } }
@@ -389,6 +545,8 @@ pub struct Zone {
     #[serde(skip)] pub active_until: String,
     #[serde(skip)] pub reservable_from: String,
     #[serde(skip)] pub reservable_until: String,
+    /// Inchecken voor een blok kan tot zoveel seconden na de start (`reservationScanPeriodEnd`); daarna vervallen gemiste reservaties.
+    #[serde(skip)] pub scan_end_sec: Option<i64>,
 }
 /// Zoveel zones neemt Blokmap hoogstens aan als voorkeur.
 pub const MAX_ZONE_PREFS: usize = 6;
@@ -399,7 +557,8 @@ impl Zone {
         let name = ["nl", "en", "fr", "de"].iter().find_map(|l| n?.get(l)?.as_str().map(|x| x.trim()).filter(|x| !x.is_empty()))
             .or_else(|| n?.as_str().map(|x| x.trim()).filter(|x| !x.is_empty()))
             .map(|x| x.to_string()).unwrap_or_else(|| format!("Zone {id}"));
-        Some(Zone { id, name, seats: v.get("seatCount").and_then(|x| x.as_i64()).unwrap_or(0), active_from: s(v, "activeFrom"), active_until: s(v, "activeUntil"), reservable_from: s(v, "reservableFrom"), reservable_until: s(v, "reservableUntil") })
+        Some(Zone { id, name, seats: v.get("seatCount").and_then(|x| x.as_i64()).unwrap_or(0), active_from: s(v, "activeFrom"), active_until: s(v, "activeUntil"), reservable_from: s(v, "reservableFrom"), reservable_until: s(v, "reservableUntil"),
+            scan_end_sec: v.get("reservationScanPeriodEnd").and_then(|x| x.as_array()).and_then(|a| a.first()).and_then(|x| x.as_i64()).filter(|x| *x > 0 && *x < 6 * 3600) })
     }
     /// Kan je op die dag in deze zone reserveren? (Zelfde regel als de site: actief en reserveerbaar op die dag.)
     pub fn usable_on(&self, day: &str) -> bool {
@@ -600,4 +759,33 @@ pub fn parse_cookie_input(txt: &str) -> String {
 /// De aanvraag zoals de site ze zelf verstuurt. `zone_ids` is de voorkeur voor zones, in volgorde (leeg = elke zone is goed).
 pub fn probe_body(slot_ids: &[i64], friend_ids: &[String], zone_ids: &[i64]) -> Value {
     json!({ "reservations": slot_ids.iter().map(|id| json!({ "openingTimeId": id })).collect::<Vec<_>>(), "friendIds": friend_ids, "zonePreferences": zone_ids })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn cookie_sealed_with_dpapi() {
+        let c = "blokmap_access_token=A1; blokmap_refresh_token=R1";
+        let file = seal_cookie(c).expect("DPAPI");
+        assert!(file.starts_with(CK_MARK));
+        assert!(!file.contains("blokmap_") && !file.contains("R1;"));
+        assert_eq!(open_cookie(&file), Ok(c.to_string()));
+        assert_eq!(open_cookie(&format!("{CK_MARK}bm90IGRwYXBp\n")), Err(()));
+        assert_eq!(open_cookie(&format!("{CK_MARK}@@@")), Err(()));
+        assert_eq!(open_cookie(c), Err(()));
+    }
+    #[test]
+    fn stats_from_opening_time() {
+        let v = json!({ "id": 7, "day": "2026-12-10", "startTime": "09:00:00", "endTime": "12:30:00", "startsAt": "2026-12-10T08:00:00Z", "reservableFrom": "2026-12-03T08:00:00Z",
+            "stats": { "sharedSeatCount": 10, "sharedOccupancy": 12, "exclusiveSeatCount": 0, "exclusiveOccupancy": 0, "nonReservableSeatCount": 3 } });
+        let s = SlotStats::from(&v).unwrap();
+        assert_eq!((s.seats, s.free), (Some(10), Some(0)));
+        assert_eq!(s.label(), "09:00–12:30");
+        assert_eq!(s.ends_at.unwrap() - s.starts_at.unwrap(), 210 * 60_000);
+        let no = SlotStats::from(&json!({ "id": 8, "day": "2026-07-01", "startTime": "09:00:00", "endTime": "10:00:00" })).unwrap();
+        assert_eq!((no.seats, no.free), (None, None));
+        // zomertijd: 09:00 in Brussel = 07:00 UTC
+        assert_eq!(no.starts_at, parse_iso("2026-07-01T07:00:00Z"));
+    }
 }

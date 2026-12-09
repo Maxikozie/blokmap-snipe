@@ -3,6 +3,7 @@ use crate::api::{self, Me, UpcomingDay};
 use crate::engine::{self, Cfg, CfgDay};
 use crate::login;
 use crate::util::*;
+use crate::watch;
 use crate::win::{self, TaskInfo};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -10,6 +11,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub static AUTO: AtomicBool = AtomicBool::new(false);
 pub static NO_WINDOW: AtomicBool = AtomicBool::new(false);
+/// Gestart door de Windows-taak van "Vrije plaatsen" (`--watch`): het venster opent dan geminimaliseerd.
+pub static WATCH_START: AtomicBool = AtomicBool::new(false);
 
 // ───────────────────────── sessie ─────────────────────────
 #[derive(Clone, Debug, Default)]
@@ -24,6 +27,8 @@ pub fn session() -> Session {
 }
 pub fn logout() -> Result<(), String> {
     if engine::running() { return Err("Er loopt een reservatie.".into()); }
+    // Zonder login kan "Meteen reserveren" niets meer doen; alleen melden werkt wel verder.
+    if watch::snapshot().cfg.is_some_and(|c| c.auto_book) && watch::running() { watch::stop(); }
     api::delete_cookie();
     api::clear_me();
     Ok(())
@@ -151,7 +156,11 @@ pub fn ensure_awake_helper() {
 // ───────────────────────── "Test of alles klaar staat" ─────────────────────────
 #[derive(Clone, Serialize, Debug)]
 pub struct Check { pub ok: bool, pub text: String }
-pub fn check() -> Vec<Check> {
+pub fn check() -> Vec<Check> { check_inner(false) }
+/// Dezelfde controle, maar vóór het plannen (stap "Starten") op de keuze die net bewaard is met `save_config`:
+/// de automatische start bestaat dan nog niet en telt dus niet als fout.
+pub fn check_draft() -> Vec<Check> { check_inner(true) }
+fn check_inner(draft: bool) -> Vec<Check> {
     let mut checks: Vec<Check> = Vec::new();
     let mut add = |ok: bool, text: String| checks.push(Check { ok, text });
     let cfg = engine::load_config();
@@ -273,9 +282,9 @@ pub fn check() -> Vec<Check> {
             if !alive { win::start_awake_helper(rf + 45 * 60_000); log("wakker-houden hersteld"); }
             add(true, if alive { "Je pc wordt wakker gehouden tot na de reservatie" } else { "Het wakker houden van je pc is opnieuw gestart" }.into());
         }
-    } else if valid && sys.failed {
+    } else if valid && sys.failed && !draft {
         add(false, "Windows gaf geen antwoord over de geplande start. Probeer de test zo meteen opnieuw.".into());
-    } else if valid {
+    } else if valid && !draft {
         add(false, "Er is geen automatische start gepland. Plan je reservatie opnieuw.".into());
     }
     if let Some(b) = sys.battery {
@@ -296,6 +305,7 @@ pub fn state_json() -> Value {
     ev["cfg"] = match &e.cfg { Some(c) => json!({ "locName": c.loc_name, "day": c.day, "days": c.day_list() }), None => Value::Null };
     json!({
         "me": api::me(), "engine": ev, "login": login::state(), "log": log_tail(120), "now": now_ms(),
+        "watch": watch::snapshot(),
         "auto": AUTO.load(Ordering::SeqCst), "canWindowLogin": win::find_browser().is_some(), "last": engine::last_result(), "version": VERSION,
     })
 }
@@ -350,6 +360,15 @@ pub fn dispatch(method: &str, path: &str, body: &Value) -> (u16, Value) {
         ("POST", "/api/wait") => ok_or(wait_here().map(|_| json!({ "ok": true }))),
         ("POST", "/api/cancel") => { cancel_plan(); json!({ "ok": true }) }
         ("POST", "/api/reset") => { engine::reset(); json!({ "ok": true }) }
+        // Vrije plaatsen
+        ("GET", "/api/watch/options") => match watch::options(q("loc").parse().unwrap_or(0)) { Ok(d) => json!({ "days": d }), Err(e) => return fail(e) },
+        ("GET", "/api/watch/state") => json!({ "watch": watch::snapshot(), "saved": watch::load_cfg() }),
+        ("POST", "/api/watch/start") => match serde_json::from_value::<watch::WatchCfg>(body.clone()) {
+            Ok(cfg) => ok_or(watch::start(cfg).map(|_| json!({ "ok": true, "watch": watch::snapshot() }))),
+            Err(e) => json!({ "ok": false, "error": format!("ongeldige keuze ({e})") }),
+        },
+        ("POST", "/api/watch/stop") => { watch::stop(); json!({ "ok": true }) }
+        ("POST", "/api/watch/resume") => json!({ "ok": true, "running": watch::resume() }),
         _ => return (404, json!({ "error": "not found" })),
     };
     (200, v)
