@@ -2,6 +2,13 @@
 
 All notable changes to Blokmap Reserveren. Download any version from the [releases page](https://github.com/Maxikozie/blokmap-snipe/releases). Versions follow `MAJOR.MINOR` (a patch number is added for bug-fix-only releases).
 
+## [2.6.1] - 2026-12-15
+
+The Incheckwacht now releases one block at a time, and cancelling starts with nothing ticked.
+
+- **Incheckwacht**: *Waarschuwen en vrijgeven* now cancels only the first block of a series you did not check in for, not the whole series. The blocks after it stay booked and form a series of their own, with a check-in around the start of the next block and a new warning before that one closes. The warning and the notification name the block that is released.
+- **Annuleren** in *Mijn reservaties* starts with no block ticked, because you usually want to cancel only a few. *Alle blokken* ticks them all at once (and *Geen blokken* clears them). *Ik vertrek vroeger* still ticks all later blocks.
+
 ## [2.6] - 2026-12-15
 
 Your own reservations in the app, and a reminder before check-in closes.

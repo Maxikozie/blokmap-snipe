@@ -501,9 +501,18 @@ pub fn may_release(now: i64, s: &Series, mem: &SeriesMem, set: &Settings) -> boo
         && mem.attempts < MAX_ATTEMPTS                                                                 // 7
         && !mem.released && !mem.late && !mem.missed
 }
-/// Wat er vrijgegeven wordt: de Created-blokken van de reeks die nog niet voorbij zijn. Niets anders, ooit.
+/// Wat er vrijgegeven wordt: alleen het eerstvolgende blok van de reeks (het eerste Created-blok dat nog niet voorbij
+/// is). De blokken erna blijven staan: zonder dat blok vormen ze een nieuwe reeks, met een check-in rond haar eigen
+/// start en een eigen waarschuwing. Niets anders, ooit.
 pub fn release_ids(now: i64, s: &Series) -> Vec<String> {
-    s.blocks.iter().filter(|b| b.state == "Created" && b.ends_at > now).map(|b| b.id.clone()).collect()
+    s.blocks.iter().find(|b| b.state == "Created" && b.ends_at > now).map(|b| vec![b.id.clone()]).unwrap_or_default()
+}
+/// Het blok dat de wacht om `at` vrijgeeft ("08:30–10:00"), als er nog blokken van de reeks op volgen; anders None
+/// (dan is het je plaats voor de rest van de reeks).
+fn first_only(at: i64, s: &Series) -> Option<String> {
+    let id = release_ids(at, s).into_iter().next()?;
+    let b = s.blocks.iter().find(|b| b.id == id)?;
+    s.blocks.iter().any(|x| x.starts_at >= b.ends_at).then(|| format!("{}–{}", b.start_time, b.end_time))
 }
 /// Wat er nu met deze reeks moet gebeuren, en wanneer de wacht er opnieuw naar moet kijken (na een verse lezing).
 /// `now` = de klok van Blokmap. Zuiver: geen klok, geen netwerk, geen bestanden.
@@ -619,8 +628,10 @@ pub struct GuardSeries {
     pub hold: bool,
     /// De waarschuwing is al getoond.
     pub warned: bool,
-    /// De wacht geeft deze reeks vrij als je niet incheckt.
+    /// De wacht geeft (het eerstvolgende blok van) deze reeks vrij als je niet incheckt.
     pub will_release: bool,
+    /// Het blok dat ze dan vrijgeeft ("08:30–10:00"), als er blokken op volgen die blijven staan.
+    pub release_block: Option<String>,
     /// Waarom niet (kleine letters, past achter "De app geeft deze reservatie niet zelf vrij (…)").
     pub why_not: Option<String>,
 }
@@ -999,7 +1010,7 @@ impl Guard {
         let Some(after) = after else {
             let (_, ok) = mem_save(s, |m| { m.attempts += 1; m.late = true; });
             self.keep(s, Step::Release(Vec::new()), ok);
-            if sent.is_ok() { for b in &s.blocks { if let Some(sl) = b.slot_id { block_rebook(&b.day, sl, b.ends_at); } } }
+            if sent.is_ok() { for b in s.blocks.iter().filter(|b| ids.contains(&b.id)) { if let Some(sl) = b.slot_id { block_rebook(&b.day, sl, b.ends_at); } } }
             error(format!("incheckwacht: vrijgeven {what} — niet na te kijken of het lukte"));
             event("error", format!("Vrijgeven van {what} verstuurd, maar de app kon niet nakijken of het lukte. Kijk in Mijn reservaties."));
             notify("Vrijgeven is niet gelukt", &format!("{what}: annuleer zelf in de app of op blokmap.com, of check nog in."));
@@ -1021,9 +1032,13 @@ impl Guard {
         if gone.len() == ids.len() {
             let (_, ok) = mem_save(s, |m| m.released = true);
             self.keep(s, Step::Release(Vec::new()), ok);
-            log(format!("incheckwacht: vrijgegeven — {what}"));
-            event("release", format!("Plaats vrijgegeven: {what}. Je was niet ingecheckt."));
-            notify("Plaats vrijgegeven", &format!("{what}: je was niet ingecheckt. Je plaats is weer vrij voor iemand anders."));
+            // Wat weg is (het eerstvolgende blok), en of er blokken van de reeks blijven staan.
+            let freed = gone.first().map_or_else(|| what.clone(), |b| format!("{} {}–{}", s.loc_name, b.start_time, b.end_time));
+            let rest = gone.iter().map(|b| b.ends_at).max().is_some_and(|e| s.blocks.iter().any(|b| b.starts_at >= e));
+            let more = if rest { " Je blokken erna staan nog op je naam: check daarvoor op tijd in." } else { "" };
+            log(format!("incheckwacht: vrijgegeven — {freed}"));
+            event("release", format!("Plaats vrijgegeven: {freed}. Je was niet ingecheckt.{more}"));
+            notify("Plaats vrijgegeven", &format!("{freed}: je was niet ingecheckt. Dat blok is weer vrij voor iemand anders.{more}"));
             return Flow::Again(after);
         }
         // Deels weg: meteen zeggen (wat overblijft, kan een andere reeks worden met een eigen waarschuwing).
@@ -1056,7 +1071,10 @@ impl Guard {
         let e = s.earliest_closes.unwrap_or(closes);
         let by = if now < e { format!("vóór {}", fmt_hm(e)) } else { "zo snel mogelijk".to_string() };
         let body = match (set.mode, rel) {
-            (Mode::Release, Some(at)) => format!("{what}: check in {by}. Om {} geeft de app je plaats vrij. Kom je nog? Open de app en kies ‘Niet vrijgeven’.", fmt_hm(at)),
+            (Mode::Release, Some(at)) => match first_only(at, s) {
+                Some(h) => format!("{what}: check in {by}. Om {} geeft de app je blok van {h} vrij; de blokken erna blijven staan. Kom je nog? Open de app en kies ‘Niet vrijgeven’.", fmt_hm(at)),
+                None => format!("{what}: check in {by}. Om {} geeft de app je plaats vrij. Kom je nog? Open de app en kies ‘Niet vrijgeven’.", fmt_hm(at)),
+            },
             (Mode::Release, None) => format!("{what}: scan je QR-code {by}, of annuleer in de app. De app geeft deze reservatie niet zelf vrij ({}).", why_not(s, mem, set).unwrap_or_else(|| TOO_SHORT.into())),
             _ => format!("{what}: scan je QR-code {by}, of annuleer in de app."),
         };
@@ -1255,7 +1273,7 @@ fn view(now: i64, s: &Series, mem: &SeriesMem, set: &Settings) -> Option<GuardSe
     let why = if will { None } else { why_not(s, mem, set).or_else(|| Some(if now >= deadline { TOO_LATE } else { TOO_SHORT }.into())) };
     Some(GuardSeries {
         key: s.key.clone(), loc_name: s.loc_name.clone(), day: s.day.clone(), label: hours(s), warn_at, release_at: planned, closes,
-        hold: mem.hold, warned: mem.warned.is_some(), will_release: will, why_not: why,
+        hold: mem.hold, warned: mem.warned.is_some(), will_release: will, release_block: first_only(planned, s), why_not: why,
     })
 }
 
@@ -1362,9 +1380,11 @@ mod tests {
         let s = base();
         assert_eq!(decide(RELEASE, &s, &warned(), &rel()), (Step::Release(vec!["a".into()]), None));
         assert!(may_release(RELEASE, &s, &warned(), &rel()));
-        // twee aansluitende blokken: allebei, en geen ander blok
+        // twee aansluitende blokken: alleen het eerste; het tweede blijft staan
         let two = one(vec![blk("a", "Created", 0, 90, 1), blk("b", "Created", 90, 180, 1)]);
-        assert_eq!(decide(RELEASE, &two, &warned(), &rel()).0, Step::Release(vec!["a".into(), "b".into()]));
+        assert_eq!(decide(RELEASE, &two, &warned(), &rel()).0, Step::Release(vec!["a".into()]));
+        assert_eq!(first_only(RELEASE, &two).as_deref(), Some("08:30–10:00"));
+        assert_eq!(first_only(RELEASE, &s), None);
         // een blok dat al voorbij is, gaat niet mee
         let ended = one(vec![blk("a", "Created", 0, 10, 1), blk("b", "Created", 10, 90, 1)]);
         assert_eq!(decide(RELEASE, &ended, &warned(), &rel()).0, Step::Release(vec!["b".into()]));

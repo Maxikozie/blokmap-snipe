@@ -4,7 +4,7 @@
 // Elk scenario heeft zijn eigen nep-Blokmap, eigen datamap, eigen app en eigen taaknaam (BlokmapReserverenTESTG<n>).
 //   off             uit: geen enkele oproep, geen taak
 //   warn            alleen waarschuwen: melding, geen DELETE, daarna "Check-in gemist"
-//   release         waarschuwen en vrijgeven: DELETE met precies de ids van de reeks, op tijd; gebeurtenissen en bestand
+//   release         waarschuwen en vrijgeven: DELETE met alleen het eerste blok, op tijd; de rest blijft; gebeurtenissen en bestand
 //   checked-in      ingecheckt voor het moment: niets
 //   race            ingecheckt tussen de waarschuwing en het vrijgeven: geen DELETE
 //   hold            "Niet vrijgeven": geen DELETE
@@ -150,30 +150,30 @@ const scen = {
   async release(h) {
     await h.mock('/setzone?id=152&scanEnd=20');
     const s = await h.seed('created=now');
-    const [B1, B2, B3] = s.rows.map((r) => r.id);
+    const [B1, B2] = s.rows.map((r) => r.id);
     const a = h.anchor(s), closes = a + 20_000;
     h.guard({});
     await h.start();
     await h.waitFor(() => h.count(/melding: Nog niet ingecheckt/g) === 1, 8000, 'geen waarschuwing');
     const line = h.log().split('\n').find((l) => /melding: Nog niet ingecheckt/.test(l));
-    h.ok(NOTE.test(line) && /check in vóór \d\d:\d\d\. Om \d\d:\d\d geeft de app je plaats vrij\. Kom je nog\? Open de app en kies ‘Niet vrijgeven’\./.test(line), 'waarschuwing kondigt het vrijgeven aan');
+    h.ok(NOTE.test(line) && /check in vóór \d\d:\d\d\. Om \d\d:\d\d geeft de app je blok van \d\d:\d\d–\d\d:\d\d vrij; de blokken erna blijven staan\. Kom je nog\? Open de app en kies ‘Niet vrijgeven’\./.test(line), 'waarschuwing kondigt het vrijgeven van het eerste blok aan');
     const g = await h.state();
     const gs = g.series.find((x) => x.key === h.key(s));
-    h.ok(g.active && gs && gs.willRelease && gs.warned && gs.closes === closes && gs.releaseAt === a + 12_000 && !gs.whyNot, `toestand: actief, reeks ${gs?.label} wordt vrijgegeven om +12 s, check-in tot +20 s`);
+    h.ok(g.active && gs && gs.willRelease && gs.warned && gs.closes === closes && gs.releaseAt === a + 12_000 && !gs.whyNot && /^\d\d:\d\d–\d\d:\d\d$/.test(gs.releaseBlock || ''), `toestand: actief, reeks ${gs?.label} wordt vrijgegeven om +12 s, check-in tot +20 s`);
     await h.waitFor(() => h.file().series?.[h.key(s)]?.released, closes + 5000 - Date.now(), 'niet vrijgegeven');
     const st = await h.stats();
-    h.ok(st.deletes.length === 1 && JSON.stringify(st.deletes[0]) === JSON.stringify([B1, B2]), 'precies één DELETE, met precies de twee ids van de reeks');
+    h.ok(st.deletes.length === 1 && JSON.stringify(st.deletes[0]) === JSON.stringify([B1]), 'precies één DELETE, met alleen het eerste blok');
     const m = h.file().series[h.key(s)];
     h.ok(st.delAt[0] >= a + 12_000 - 1100 && st.delAt[0] >= m.announced + T.NOTICE - 1100 && st.delAt[0] < closes - T.SAFETY + 500, `op tijd: ${((st.delAt[0] - a) / 1000).toFixed(1)} s na het begin van de check-in (vrijgeven vanaf 12 s, uiterlijk 17 s)`);
     h.ok(m.released && m.announced && m.warned && m.attempts === 0, 'bestand: aangekondigd, gewaarschuwd, vrijgegeven');
     const nr = h.file().norebook.map((n) => n.slot).sort().join();
-    h.ok(nr === '801,802', `"Vrije plaatsen" mag 801 en 802 niet opnieuw boeken (${nr})`);
-    h.ok(h.kinds() === 'warn,release' && h.count(/melding: Plaats vrijgegeven — Mock Bibliotheek \d\d:\d\d–\d\d:\d\d: je was niet ingecheckt\. Je plaats is weer vrij voor iemand anders\./g) === 1, 'gebeurtenissen warn → release, melding "Plaats vrijgegeven"');
-    h.ok(st.mine.join() === `803:Created` && st.mine.length === 1, 'blok 803 (andere reeks) blijft staan');
+    h.ok(nr === '801', `"Vrije plaatsen" mag 801 niet opnieuw boeken, 802 wel (${nr})`);
+    h.ok(h.kinds() === 'warn,release' && h.count(/melding: Plaats vrijgegeven — Mock Bibliotheek \d\d:\d\d–\d\d:\d\d: je was niet ingecheckt\. Dat blok is weer vrij voor iemand anders\. Je blokken erna staan nog op je naam: check daarvoor op tijd in\./g) === 1, 'gebeurtenissen warn → release, melding "Plaats vrijgegeven"');
+    h.ok(st.mine.join() === '802:Created,803:Created', 'blok 802 (erna) en 803 (andere reeks) blijven staan');
     await h.until(closes + T.AFTER + 2000);
     const st2 = await h.stats();
     h.ok(st2.deletes.length === 1 && !/Check-in gemist/.test(h.log()), 'daarna niets meer (geen tweede DELETE, geen "gemist")');
-    h.ok(/incheckwacht: vrijgeven — Mock Bibliotheek .* \([0-9a-f]{8}, [0-9a-f]{8}\)/.test(h.log()) && !h.log().includes(B1) && !h.log().includes(B3), 'het logboek toont alleen verkorte ids');
+    h.ok(/incheckwacht: vrijgeven — Mock Bibliotheek .* \([0-9a-f]{8}\)/.test(h.log()) && !h.log().includes(B1) && !h.log().includes(B2), 'het logboek toont alleen verkorte ids');
   },
 
   async 'checked-in'(h) {
@@ -299,8 +299,8 @@ const scen = {
     await h.start();
     await h.waitFor(() => h.file().series?.[h.key(s)]?.released, h.anchor(s) + 25_000 - Date.now(), 'niet vrijgegeven');
     const st = await h.stats();
-    h.ok(st.deletes.length === 1 && JSON.stringify(st.deletes[0]) === JSON.stringify([B1, B2]), 'alleen de twee aansluitende blokken');
-    h.ok(st.mine.join() === '803:Created', 'het blok na de pauze (eigen check-in, later) blijft staan');
+    h.ok(st.deletes.length === 1 && JSON.stringify(st.deletes[0]) === JSON.stringify([B1]), 'alleen het eerste blok van de reeks');
+    h.ok(st.mine.join() === '802:Created,803:Created', 'het aansluitende blok en het blok na de pauze blijven staan');
   },
 
   async buddies(h) {

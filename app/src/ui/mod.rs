@@ -711,7 +711,8 @@ fn confirm(ctx: &Context, id: &str, title: &str, body: &str, safe: &str, danger:
 /// Eén keuze in `confirm_pick`: tekst, korte toevoeging rechts, aangevinkt.
 struct Pick { label: String, detail: String, on: bool }
 /// Vraagvenster zoals `confirm`, met een vinkvakje per keuze. `note` (mag leeg) staat gedempt onder de keuzes.
-/// De ingrijpende knop werkt pas als er iets aangevinkt is. `choice`: 1 = veilig, 2 = ingrijpend, 3 = weggeklikt.
+/// De ingrijpende knop werkt pas als er iets aangevinkt is; bij meer dan één keuze staat er "Alle blokken" (of
+/// "Geen blokken"). `choice`: 1 = veilig, 2 = ingrijpend, 3 = weggeklikt.
 #[allow(clippy::too_many_arguments)]
 fn confirm_pick(ctx: &Context, id: &str, title: &str, body: &str, picks: &mut [Pick], note: &str, safe: &str, danger: &str, choice: &mut i32) {
     let p = pal(ctx);
@@ -730,6 +731,13 @@ fn confirm_pick(ctx: &Context, id: &str, title: &str, body: &str, picks: &mut [P
                     ui.push_id(i, |ui| { if check_row(ui, k.on, &k.label, &k.detail).clicked() { k.on = !k.on; } });
                 }
             });
+            // Alles in één keer aan- of uitvinken.
+            if picks.len() > 1 {
+                let all = picks.iter().all(|k| k.on);
+                if button(ui, if all { "Geen blokken" } else { "Alle blokken" }, Btn::Plain, false, true).clicked() {
+                    for k in picks.iter_mut() { k.on = !all; }
+                }
+            }
             if !note.is_empty() { para(ui, note, 13.0, p.muted); }
             ui.add_space(8.0);
             let any = picks.iter().any(|k| k.on);

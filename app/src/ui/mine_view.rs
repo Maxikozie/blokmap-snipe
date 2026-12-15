@@ -310,10 +310,14 @@ impl App {
             // Kwam de waarschuwing al, dan komt er geen meer: niets beloven.
             let t = if gs.warned { "De Incheckwacht geeft deze reservatie niet vrij." } else { "De Incheckwacht geeft deze reservatie niet vrij. De waarschuwing krijg je wel." };
             with_action(ui, "guard", |ui| { para(ui, t, 13.5, p.muted); }, Some(|ui: &mut Ui| {
-                if link(ui, "Toch vrijgeven", 13.5).on_hover_text("De Incheckwacht waarschuwt je eerst opnieuw en geeft je plaats daarna vrij als je niet incheckt.").clicked() && !busy { hold = Some(false); }
+                if link(ui, "Toch vrijgeven", 13.5).on_hover_text("De Incheckwacht waarschuwt je eerst opnieuw en geeft daarna je eerstvolgende blok vrij als je niet incheckt.").clicked() && !busy { hold = Some(false); }
             }));
         } else if g.mode == Mode::Release && gs.will_release {
-            with_action(ui, "guard", |ui| { para(ui, &format!("De Incheckwacht geeft je plaats vrij om **{}** als je niet incheckt.", fmt_hm(gs.release_at)), 13.5, p.text); }, Some(|ui: &mut Ui| {
+            with_action(ui, "guard", |ui| { let t = match &gs.release_block {
+                Some(b) => format!("De Incheckwacht geeft je blok **{b}** vrij om **{}** als je niet incheckt. De blokken erna blijven staan.", fmt_hm(gs.release_at)),
+                None => format!("De Incheckwacht geeft je plaats vrij om **{}** als je niet incheckt.", fmt_hm(gs.release_at)),
+            };
+            para(ui, &t, 13.5, p.text); }, Some(|ui: &mut Ui| {
                 let tip = if gs.warned { "De app geeft je plaats dan niet zelf vrij. Check je niet op tijd in, dan zet Blokmap je toch op afwezig." } else { "De app geeft je plaats dan niet zelf vrij. Check je niet op tijd in, dan zet Blokmap je toch op afwezig. De waarschuwing krijg je wel nog." };
                 if button(ui, "Niet vrijgeven", Btn::Plain, false, !busy).on_hover_text(tip).clicked() { hold = Some(true); }
             }));
@@ -329,14 +333,15 @@ impl App {
     }
 
     /// Opent het vraagvenster om (een deel van) een reeks te annuleren.
-    /// Bij "Ik vertrek vroeger" alleen de blokken die nog moeten beginnen (het blok waarin je zit, blijft staan).
+    /// Bij "Ik vertrek vroeger" alleen de blokken die nog moeten beginnen (het blok waarin je zit, blijft staan), allemaal
+    /// aangevinkt. Bij "Annuleren" staat niets aangevinkt: meestal wil je maar een paar blokken kwijt ("Alle blokken").
     fn ask_cancel(&mut self, s: &Series, early: bool, now: i64) {
         let blocks: Vec<&Resv> = s.blocks.iter().filter(|b| b.ends_at > now && (!early || b.starts_at > now)).collect();
         if blocks.is_empty() { self.toast(if early { "Er is geen later blok meer om vrij te geven." } else { "Deze reservatie is al voorbij." }); return; }
         let picks = blocks.iter().map(|b| {
             let mut det = place(b);
             if b.starts_at <= now { det = if det.is_empty() { "nu bezig".into() } else { format!("nu bezig · {det}") }; }
-            Pick { label: format!("{}–{}", b.start_time, b.end_time), detail: det, on: !early || b.starts_at > now }
+            Pick { label: format!("{}–{}", b.start_time, b.end_time), detail: det, on: early }
         }).collect();
         let day = if s.day == today_bxl() { "vandaag".to_string() } else { fmt_day_long(&s.day) };
         self.mine.ask = Some(Ask { early, what: format!("{} · {day}", s.loc_name), ids: blocks.iter().map(|b| b.id.clone()).collect(), picks, buddies: s.buddies.clone() });
@@ -366,7 +371,7 @@ impl App {
         }
         if let Some((lead, wake)) = self.mine.ask_release {
             let mut choice = 0;
-            let body = format!("Check je niet in, dan geeft de app je plaats **{lead} minuten voor het einde van de check-in** zelf vrij, zodat iemand anders ze kan gebruiken. Eerst krijg je een melding met het uur; kies je dan **Niet vrijgeven**, dan geeft de app ze niet vrij (inchecken moet je wel nog op tijd). Verbergt Windows die melding (bv. met Niet storen), dan merkt de app dat niet en geeft hij je plaats toch vrij.\n\nDe wacht werkt alleen terwijl de app draait of door Windows gestart wordt. Ze kijkt dan naar al je Blokmap-reservaties van deze en volgende week, ook die van blokmap.com of je gsm. Reservaties samen met vrienden, en reservaties waarover de app iets niet zeker weet, geeft ze nooit vrij: daarvoor krijg je alleen een melding.");
+            let body = format!("Check je niet in, dan geeft de app **{lead} minuten voor het einde van de check-in** het eerstvolgende blok zelf vrij, zodat iemand anders het kan gebruiken. De blokken erna blijven staan: daarvoor check je in rond de start van het volgende blok, en de app waarschuwt je opnieuw. Eerst krijg je een melding met het uur; kies je dan **Niet vrijgeven**, dan geeft de app niets vrij (inchecken moet je wel nog op tijd). Verbergt Windows die melding (bv. met Niet storen), dan merkt de app dat niet en geeft ze het blok toch vrij.\n\nDe wacht werkt alleen terwijl de app draait of door Windows gestart wordt. Ze kijkt dan naar al je Blokmap-reservaties van deze en volgende week, ook die van blokmap.com of je gsm. Reservaties samen met vrienden, en reservaties waarover de app iets niet zeker weet, geeft ze nooit vrij: daarvoor krijg je alleen een melding.");
             confirm(ctx, "guard-release", "Waarschuwen en vrijgeven?", &body, "Terug", "Vrijgeven aanzetten", &mut choice);
             match choice {
                 1 | 3 => self.mine.ask_release = None,
@@ -549,7 +554,7 @@ fn demo_guard(m: &Mine) -> GuardState {
         let CheckIn::Window { closes, .. } = s.checkin else { return None };
         let hold = s.blocks[0].start_time == "13:00";
         let why = if !s.buddies.is_empty() { Some(format!("je reserveerde samen met {}", join_nl(&s.buddies))) } else if hold { Some("je koos ‘Niet vrijgeven’".into()) } else { None };
-        Some(GuardSeries { key: s.key.clone(), loc_name: s.loc_name.clone(), day: s.day.clone(), label: hours(s), warn_at: (closes - 15 * 60_000).max(s.anchor), release_at: closes - 5 * 60_000, closes, hold, warned: false, will_release: why.is_none(), why_not: why })
+        Some(GuardSeries { key: s.key.clone(), loc_name: s.loc_name.clone(), day: s.day.clone(), label: hours(s), warn_at: (closes - 15 * 60_000).max(s.anchor), release_at: closes - 5 * 60_000, closes, hold, warned: false, will_release: why.is_none(), release_block: (s.blocks.len() > 1).then(|| format!("{}–{}", s.blocks[0].start_time, s.blocks[0].end_time)), why_not: why })
     }).collect();
     let y = now - 86_400_000;
     let ev = |at: i64, kind: &str, text: &str| GuardEvent { at, kind: kind.into(), text: text.into() };
