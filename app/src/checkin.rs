@@ -105,7 +105,7 @@ pub struct Series {
     /// Het anker is zeker: het eerste blok heeft `createdAt`, of de app zag het al vóór de start.
     /// Zonder dat kan het echte venster vroeger sluiten dan berekend en mag de Incheckwacht niets vrijgeven.
     pub anchor_sure: bool,
-    /// Alle blokken Created, elke zone-regel gekend en met check-in, locatie gekend, geen buddies, een venster, en
+    /// Alle blokken Created, elke zone-regel gekend en met check-in, locatie gekend, een venster, en
     /// niets dat een blok ervoor kan verbergen (een rij van die dag en locatie die eindigt waar de reeks begint, of
     /// een rij die de app niet kon lezen of niet begrijpt).
     pub guardable: bool,
@@ -299,7 +299,7 @@ fn make(kind: Kind, blocks: Vec<Resv>, c: &Ctx) -> Series {
         && r.starts_at < first.starts_at && r.ends_at >= first.starts_at)
         || c.doubts.iter().any(|d| d.covers(&first.day, first.loc_id));
     let guardable = blocks.iter().all(|b| b.state == "Created" && rule_of(b).is_some_and(|r| r.scannable))
-        && first.loc_id.is_some() && buddies.is_empty() && matches!(checkin, CheckIn::Window { .. }) && !hidden;
+        && first.loc_id.is_some() && matches!(checkin, CheckIn::Window { .. }) && !hidden;
     Series { key, kind, loc_id: first.loc_id, loc_name: first.loc_name.clone(), day: first.day.clone(), checkin, earliest_closes, anchor, anchor_sure, guardable, doubtful: hidden, buddies, blocks }
 }
 
@@ -606,13 +606,13 @@ mod tests {
         let s = ser(&[r, row("b", "Created", "10:00", "12:00", 1)]);
         assert_eq!(s[0].buddies, ["Jan", "Piet"]);
         assert_eq!(s[0].blocks[1].buddies.len(), 0);
-        assert!(matches!(s[0].checkin, CheckIn::Window { .. }) && !s[0].guardable, "met buddies: nooit zelf vrijgeven");
+        // met buddies: vrij te geven (de app annuleert alleen je eigen rij)
+        assert!(matches!(s[0].checkin, CheckIn::Window { .. }) && s[0].guardable);
         // een buddy zonder naam (of met een lege) is nog altijd een buddy
         let mut r = row("a", "Created", "08:30", "10:00", 1);
         r["group"] = json!([{ "profileId": ME, "name": "Ik Zelf" }, { "profileId": "f2", "name": "" }, { "profileId": "f3" }, { "name": { "nl": " " } }]);
         let s = ser(&[r]);
         assert_eq!(s[0].buddies, ["iemand"]);
-        assert!(!s[0].guardable);
     }
     #[test]
     fn first_block_without_check_in_but_a_later_one_with() {

@@ -46,7 +46,8 @@ At many libraries you have to scan a QR code on site within a set time after you
 What it will not do:
 
 - It cannot check in for you. Only a scan on site, or the staff, can do that.
-- It never cancels a series you booked with buddies, or a series where something is not certain: when check-in closes (no creation time, and first seen after the start), a later block in a zone whose check-in settings are unknown, or a row of that day it could not read or does not understand, which might hide an earlier block. Those only get the warning.
+- A series you booked with buddies is released like any other, with only your own reservation in the request (Blokmap's docs say your buddies keep theirs; this project has not checked that against the server).
+- It never cancels a series where something is not certain: when check-in closes (no creation time, and first seen after the start), a later block in a zone whose check-in settings are unknown, or a row of that day it could not read or does not understand, which might hide an earlier block. Those only get the warning.
 - A series in a zone without check-in has nothing to guard: no warning and no release.
 - When it does not know until when you can check in (the zone's settings could not be read, or the first block has no check-in but a later one may), it never releases and sends no warning. Around the start it reads your list every few minutes; if it still does not know once the series has started, you get one notification, *Einde check-in niet gekend*.
 - It only works while the app runs, or when Windows starts it. It then reads all your reservations for this week and next by itself, also those made on blokmap.com or on your phone; you do not have to open the tab.

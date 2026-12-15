@@ -14,7 +14,7 @@
 //   mixed-zone      tweede blok in een zone zonder check-in: wel waarschuwen, niet vrijgeven
 //   unknown-zone    de zones lezen mislukt: één melding "Einde check-in niet gekend", geen waarschuwing, geen DELETE
 //   series          twee aansluitende blokken + één na een pauze: alleen de eerste twee
-//   buddies         met een study buddy: waarschuwen, niet vrijgeven
+//   buddies         met een study buddy: waarschuwen en vrijgeven, alleen je eigen eerste blok
 //   delete-fails    DELETE mislukt: drie pogingen, melding "niet gelukt", niets als vrijgegeven gemarkeerd
 //   late-start      de app start na de vrijgavetijd: eerst waarschuwen, NOTICE later vrijgeven
 //   late-safety     de app start binnen SAFETY voor het einde: waarschuwen, "te laat", geen DELETE
@@ -306,12 +306,14 @@ const scen = {
   async buddies(h) {
     await h.mock('/setzone?id=152&scanEnd=20');
     const s = await h.seed('created=now&buddy=1');
+    const [B1] = s.rows.map((r) => r.id);
     h.guard({});
     await h.start();
     await h.waitFor(() => h.count(/melding: Nog niet ingecheckt/g) === 1, 8000, 'geen waarschuwing');
-    h.ok(/De app geeft deze reservatie niet zelf vrij \(je reserveerde samen met Test Vriend\)\./.test(h.log()), 'waarschuwing: niet vrijgeven, samen gereserveerd');
-    await h.until(h.anchor(s) + 20_000 + 1000);
-    h.ok((await h.stats()).deletes.length === 0, 'geen DELETE');
+    h.ok(/geeft de app je blok van \d\d:\d\d–\d\d:\d\d vrij/.test(h.log()), 'waarschuwing kondigt het vrijgeven aan, ook samen met een buddy');
+    await h.waitFor(() => h.file().series?.[h.key(s)]?.released, h.anchor(s) + 25_000 - Date.now(), 'niet vrijgegeven');
+    const st = await h.stats();
+    h.ok(st.deletes.length === 1 && JSON.stringify(st.deletes[0]) === JSON.stringify([B1]), 'precies één DELETE, met alleen je eigen eerste blok');
   },
 
   async 'delete-fails'(h) {

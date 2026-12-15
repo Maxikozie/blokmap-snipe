@@ -2,6 +2,13 @@
 
 All notable changes to Blokmap Reserveren. Download any version from the [releases page](https://github.com/Maxikozie/blokmap-snipe/releases). Versions follow `MAJOR.MINOR` (a patch number is added for bug-fix-only releases).
 
+## [2.7.1] - 2026-12-15
+
+The Incheckwacht also releases series you booked with buddies.
+
+- **Incheckwacht**: on *Waarschuwen en vrijgeven* a series you booked together with buddies is now released like any other: the warning first, then the first block if you have not checked in. The app only ever cancels your own reservation; Blokmap's docs say your buddies keep theirs.
+- *Mijn reservaties*: a series the Incheckwacht does not release says *geen vrijgave*; the reason is in the tooltip.
+
 ## [2.7] - 2026-12-15
 
 A quieter window: much less text, icons instead of words.

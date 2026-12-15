@@ -481,7 +481,8 @@ pub fn announce(now: i64, s: &Series, mem: &SeriesMem, set: &Settings) -> Option
 /// De regel om vrij te geven. ELKE voorwaarde moet kloppen, op een lezing van net ervoor:
 /// 1. stand "vrijgeven", voor wie de wacht aanzette;
 /// 2. de reeks is vrij te geven: alle blokken Created (geen Present), elke zone gekend en met check-in, locatie gekend,
-///    geen buddies, een check-in-venster, en niets dat een blok ervoor kan verbergen (`Series::guardable`);
+///    een check-in-venster, en niets dat een blok ervoor kan verbergen (`Series::guardable`). Met buddies mag het ook:
+///    de DELETE draagt alleen je eigen rijen;
 /// 3. geen "Niet vrijgeven" (ook niet geërfd van een geheugen met een van haar blokken: `mem_of`);
 /// 4. een getoonde waarschuwing kondigde de vrijgave van precies deze blokken minstens NOTICE geleden aan, en het
 ///    aangekondigde tijdstip is er (`planned`), ook volgens de vroegst mogelijke klok van Blokmap (`span_ms`);
@@ -592,7 +593,6 @@ pub fn work_until(s: &Series, set: &Settings, n: i64) -> i64 {
 pub fn why_not(s: &Series, mem: &SeriesMem, set: &Settings) -> Option<String> {
     Some(if set.mode != Mode::Release { "je koos alleen waarschuwen".into() }
     else if !set.owner_ok { "de Incheckwacht staat aan voor een ander account".into() }
-    else if !s.buddies.is_empty() { format!("je reserveerde samen met {}", join_nl(&s.buddies)) }
     else if s.loc_id.is_none() { "de locatie is niet gekend".into() }
     else if !s.blocks.iter().all(|b| b.state == "Created") { "niet elk blok is bevestigd".into() }
     else if s.doubtful { "de app ziet niet zeker alle blokken van deze reeks".into() }
@@ -1444,15 +1444,12 @@ mod tests {
     #[test]
     fn rule2_guardable_series_only() {
         let m = warned();
-        // buddies: wel waarschuwen, nooit vrijgeven
+        // buddies: gewoon vrij te geven (alleen je eigen rij)
         let mut b = blk("a", "Created", 0, 90, 1);
         b.buddies = vec!["Jan".into()];
         let s = one(vec![b]);
-        assert_eq!(decide(T0 + 15 * MIN, &s, &SeriesMem::default(), &rel()).0, Step::Warn);
-        assert_eq!(announce(T0 + 15 * MIN, &s, &SeriesMem::default(), &rel()), None);
-        assert!(!rel_at(RELEASE, &s, &m, &rel()) && !may_release(RELEASE, &s, &m, &rel()));
-        assert_eq!(decide(DEADLINE, &s, &m, &rel()).0, Step::Nothing, "niet vrij te geven: ook geen 'te laat'");
-        assert_eq!(why_not(&s, &m, &rel()).as_deref(), Some("je reserveerde samen met Jan"));
+        assert!(s.guardable && may_release(RELEASE, &s, &m, &rel()));
+        assert_eq!(why_not(&s, &m, &rel()), None);
         // tweede blok in een onbekende zone of een zone zonder check-in: venster van het eerste, maar niet vrijgeven
         for z in [9, 2] {
             let s = one(vec![blk("a", "Created", 0, 90, 1), blk("b", "Created", 90, 180, z)]);

@@ -93,7 +93,7 @@ Keep the app's texts within these facts: no "strike per block", and no promise t
 - Blokmap books only if it can book for everyone. If a buddy already has a reservation at that time (`FriendReservationDuplicate`) or is blacklisted at the location, nothing is booked *(stated in the Blokmap docs; seen in the site bundle)*.
 - **Every buddy gets reservation rows of their own**, on their own profile, and checks in with their own account. Each row lists the whole group in `group`, with who made the request *(stated in the Blokmap docs; seen in the site bundle)*.
 - A buddy who was rejected while others got a seat retries from their own profile *(stated in the Blokmap docs)*.
-- **Cancelling in a group.** The docs say each buddy can cancel their own reservation without anything changing for the others *(stated in the Blokmap docs)*. The site's code only ever deletes the ids of the user's own rows *(seen in the site bundle)*. This project has not verified the docs' statement against the server, so the app treats it as unknown: it cancels only the user's own rows, says so in the confirmation, and its Incheckwacht never releases a series that has buddies.
+- **Cancelling in a group.** The docs say each buddy can cancel their own reservation without anything changing for the others *(stated in the Blokmap docs)*. The site's code only ever deletes the ids of the user's own rows *(seen in the site bundle)*. This project has not verified the docs' statement against the server, so the app treats it as unknown: it cancels only the user's own rows and says so in the confirmation. Since v2.7.1 the Incheckwacht also releases a series that has buddies, again with only the user's own row.
 
 ## 9. Cancelling and leaving early
 

@@ -296,7 +296,8 @@ impl App {
         });
     }
     /// Wat de Incheckwacht met deze reeks doet, in één regel met een belletje, met "Niet vrijgeven" of "Toch
-    /// vrijgeven" erbij, onder een lijn. Niets te zeggen (alleen waarschuwen, en de waarschuwing is voorbij): geen lijn.
+    /// vrijgeven" erbij, onder een lijn; waarom ze een reeks niet vrijgeeft, staat in de tooltip. Niets te zeggen
+    /// (alleen waarschuwen, en de waarschuwing is voorbij): geen lijn.
     fn guard_line(&mut self, ui: &mut Ui, g: &GuardState, gs: &GuardSeries, now: i64) {
         let ctx = ui.ctx().clone();
         let busy = self.mine.guard_job.is_some();
@@ -309,7 +310,7 @@ impl App {
         let with_bell = |t: &str| match &bell { Some(b) => format!("{b} · {t}"), None => upper_first(t) };
         if g.mode == Mode::Release && gs.hold {
             // Kwam de waarschuwing al, dan komt er geen meer: niets beloven.
-            with_action(ui, "guard", |ui| { guard_text(ui, &with_bell("niet vrijgeven"), false); }, Some(|ui: &mut Ui| {
+            with_action(ui, "guard", |ui| { guard_text(ui, &with_bell("geen vrijgave"), false); }, Some(|ui: &mut Ui| {
                 if link(ui, "Toch vrijgeven", 13.5).on_hover_text("Je krijgt eerst opnieuw een waarschuwing.").clicked() && !busy { hold = Some(false); }
             }));
         } else if g.mode == Mode::Release && gs.will_release {
@@ -322,7 +323,7 @@ impl App {
                 if button(ui, "Niet vrijgeven", Btn::Plain, false, !busy).on_hover_text(tip).clicked() { hold = Some(true); }
             }));
         } else if g.mode == Mode::Release {
-            let r = guard_text(ui, &with_bell("niet vrijgeven"), false);
+            let r = guard_text(ui, &with_bell("geen vrijgave"), false);
             if let Some(why) = &gs.why_not { r.on_hover_text(upper_first(why)); }
         } else if let Some(b) = &bell {
             guard_text(ui, b, false);
@@ -552,14 +553,14 @@ fn demo_mine(guard: bool) -> Mine {
     ]);
     Mine { series: checkin::series(rows, &rules, &Default::default()), fetched_at: now, server_now: Some(now), clock_skew: Some(0), clock_lag: 0, me_id: "me-1".into() }
 }
-/// De Incheckwacht op "vrijgeven", bij de reeksen van `demo_mine(true)`: één die ze vrijgeeft, één met een buddy
-/// (alleen waarschuwen), één met "Niet vrijgeven", en wat gebeurtenissen van gisteren en vandaag.
+/// De Incheckwacht op "vrijgeven", bij de reeksen van `demo_mine(true)`: twee die ze vrijgeeft (één met een buddy),
+/// één met "Niet vrijgeven", en wat gebeurtenissen van gisteren en vandaag.
 fn demo_guard(m: &Mine) -> GuardState {
     let now = now_ms();
     let series = m.series.iter().filter_map(|s| {
         let CheckIn::Window { closes, .. } = s.checkin else { return None };
         let hold = s.blocks[0].start_time == "13:00";
-        let why = if !s.buddies.is_empty() { Some(format!("je reserveerde samen met {}", join_nl(&s.buddies))) } else if hold { Some("je koos ‘Niet vrijgeven’".into()) } else { None };
+        let why = if hold { Some("je koos ‘Niet vrijgeven’".into()) } else { None };
         Some(GuardSeries { key: s.key.clone(), loc_name: s.loc_name.clone(), day: s.day.clone(), label: hours(s), warn_at: (closes - 15 * 60_000).max(s.anchor), release_at: closes - 5 * 60_000, closes, hold, warned: false, will_release: why.is_none(), release_block: (s.blocks.len() > 1).then(|| format!("{}–{}", s.blocks[0].start_time, s.blocks[0].end_time)), why_not: why })
     }).collect();
     let y = now - 86_400_000;
