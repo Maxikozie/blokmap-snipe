@@ -356,7 +356,7 @@ pub fn schedule() -> Result<Scheduled, String> {
     win::start_awake_helper(rf + 45 * 60_000);
     Ok(Scheduled::Task(when))
 }
-/// "In dit venster wachten".
+/// "In dit venster".
 pub fn wait_here() -> Result<(), String> {
     let Some(cfg) = engine::valid_config() else { return Err("Geen geldige keuze.".into()) };
     win::unschedule_task();
@@ -388,7 +388,7 @@ pub fn ensure_awake_helper() {
     log(format!("wakker-houden hersteld tot {}", fmt_time(until)));
 }
 
-// ───────────────────────── "Test of alles klaar staat" ─────────────────────────
+// ───────────────────────── "Testen" ─────────────────────────
 #[derive(Clone, Serialize, Debug)]
 pub struct Check { pub ok: bool, pub text: String }
 pub fn check() -> Vec<Check> { check_inner(false) }

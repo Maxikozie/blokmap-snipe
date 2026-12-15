@@ -175,7 +175,7 @@ pub fn para(ui: &mut Ui, s: &str, size: f32, color: Color32) -> Response {
 
 // ───────────────────────── pictogrammen ─────────────────────────
 #[derive(Clone, Copy, PartialEq)]
-pub enum Icon { Check, Cross, Info, Warn, ChevDown, ChevUp, Target, Login, Logout, Back, Lock, Sun, Moon, GitHub, Refresh }
+pub enum Icon { Check, Cross, Info, Warn, ChevDown, ChevUp, Target, Login, Logout, Back, Next, Lock, Sun, Moon, GitHub, Refresh, Help, Download, Plus, Trash, Bell, Stop, External, Expand, Folder, Clock, Monitor, Play, Leave }
 pub fn icon(painter: &Painter, r: Rect, ic: Icon, color: Color32, w: f32) {
     let at = |x: f32, y: f32| pos2(r.left() + x * r.width(), r.top() + y * r.height());
     let st = Stroke::new(w, color);
@@ -220,6 +220,63 @@ pub fn icon(painter: &Painter, r: Rect, ic: Icon, color: Color32, w: f32) {
             line(&[(e.0 - d.0 * 0.2 + n.0 * 0.13, e.1 - d.1 * 0.2 + n.1 * 0.13), e, (e.0 - d.0 * 0.2 - n.0 * 0.13, e.1 - d.1 * 0.2 - n.1 * 0.13)]);
         }
         Icon::Back => { line(&[(0.82, 0.5), (0.2, 0.5)]); line(&[(0.45, 0.25), (0.2, 0.5), (0.45, 0.75)]); }
+        Icon::Next => { line(&[(0.18, 0.5), (0.8, 0.5)]); line(&[(0.55, 0.25), (0.8, 0.5), (0.55, 0.75)]); }
+        Icon::Help => {
+            painter.circle_stroke(r.center(), r.width() * 0.42, st);
+            line(&[(0.37, 0.40), (0.39, 0.32), (0.45, 0.27), (0.52, 0.26), (0.59, 0.29), (0.63, 0.35), (0.62, 0.42), (0.56, 0.47), (0.51, 0.51), (0.5, 0.58)]);
+            painter.circle_filled(at(0.5, 0.71), w * 0.72, color);
+        }
+        Icon::Download => {
+            line(&[(0.5, 0.14), (0.5, 0.62)]);
+            line(&[(0.30, 0.43), (0.5, 0.63), (0.70, 0.43)]);
+            line(&[(0.16, 0.66), (0.16, 0.86), (0.84, 0.86), (0.84, 0.66)]);
+        }
+        Icon::Plus => { line(&[(0.5, 0.18), (0.5, 0.82)]); line(&[(0.18, 0.5), (0.82, 0.5)]); }
+        Icon::Trash => {
+            line(&[(0.14, 0.26), (0.86, 0.26)]);
+            line(&[(0.38, 0.26), (0.38, 0.14), (0.62, 0.14), (0.62, 0.26)]);
+            line(&[(0.24, 0.26), (0.30, 0.88), (0.70, 0.88), (0.76, 0.26)]);
+            line(&[(0.43, 0.42), (0.43, 0.72)]);
+            line(&[(0.57, 0.42), (0.57, 0.72)]);
+        }
+        Icon::Bell => {
+            line(&[(0.16, 0.72), (0.26, 0.60), (0.26, 0.44), (0.30, 0.31), (0.40, 0.21), (0.5, 0.18), (0.60, 0.21), (0.70, 0.31), (0.74, 0.44), (0.74, 0.60), (0.84, 0.72), (0.16, 0.72)]);
+            line(&[(0.41, 0.80), (0.5, 0.87), (0.59, 0.80)]);
+            line(&[(0.5, 0.10), (0.5, 0.18)]);
+        }
+        Icon::Stop => { painter.rect_stroke(Rect::from_min_max(at(0.24, 0.24), at(0.76, 0.76)), r.width() * 0.08, st, StrokeKind::Middle); }
+        Icon::External => {
+            line(&[(0.44, 0.18), (0.18, 0.18), (0.18, 0.82), (0.82, 0.82), (0.82, 0.56)]);
+            line(&[(0.48, 0.52), (0.84, 0.16)]);
+            line(&[(0.58, 0.16), (0.84, 0.16), (0.84, 0.42)]);
+        }
+        Icon::Expand => {
+            line(&[(0.16, 0.40), (0.16, 0.16), (0.40, 0.16)]);
+            line(&[(0.60, 0.16), (0.84, 0.16), (0.84, 0.40)]);
+            line(&[(0.84, 0.60), (0.84, 0.84), (0.60, 0.84)]);
+            line(&[(0.40, 0.84), (0.16, 0.84), (0.16, 0.60)]);
+        }
+        Icon::Folder => {
+            painter.add(Shape::Path(PathShape::closed_line(vec![at(0.12, 0.80), at(0.12, 0.22), at(0.40, 0.22), at(0.49, 0.32), at(0.88, 0.32), at(0.88, 0.80)], PathStroke::new(w, color))));
+        }
+        Icon::Clock => {
+            painter.circle_stroke(r.center(), r.width() * 0.42, st);
+            line(&[(0.5, 0.26), (0.5, 0.5), (0.67, 0.60)]);
+        }
+        Icon::Monitor => {
+            painter.rect_stroke(Rect::from_min_max(at(0.10, 0.16), at(0.90, 0.68)), r.width() * 0.06, st, StrokeKind::Middle);
+            line(&[(0.5, 0.68), (0.5, 0.84)]);
+            line(&[(0.32, 0.85), (0.68, 0.85)]);
+        }
+        Icon::Play => {
+            painter.add(Shape::Path(PathShape::closed_line(vec![at(0.30, 0.18), at(0.82, 0.5), at(0.30, 0.82)], PathStroke::new(w, color))));
+        }
+        Icon::Leave => {
+            // Deur met een pijl naar buiten.
+            line(&[(0.56, 0.30), (0.56, 0.14), (0.16, 0.14), (0.16, 0.86), (0.56, 0.86), (0.56, 0.70)]);
+            line(&[(0.40, 0.5), (0.88, 0.5)]);
+            line(&[(0.70, 0.32), (0.88, 0.5), (0.70, 0.68)]);
+        }
         Icon::Lock => {
             painter.rect_stroke(Rect::from_min_max(at(0.18, 0.46), at(0.82, 0.90)), r.width() * 0.10, st, StrokeKind::Middle);
             line(&[(0.32, 0.46), (0.32, 0.29), (0.39, 0.17), (0.5, 0.12), (0.61, 0.17), (0.68, 0.29), (0.68, 0.46)]);
@@ -339,6 +396,15 @@ pub enum Btn { Primary, Plain, Ghost, Danger }
 pub fn button(ui: &mut Ui, label: &str, kind: Btn, big: bool, enabled: bool) -> Response {
     button_ex(ui, label, kind, big, enabled, None, None)
 }
+/// (vulling, rand, voorgrond) van een knop, `h` = hoe ver de muis erover is (0..1).
+fn btn_colors(p: &Pal, kind: Btn, h: f32) -> (Color32, Color32, Color32) {
+    match kind {
+        Btn::Primary => (mix(p.accent, p.accent2, h), Color32::TRANSPARENT, on_accent(p)),
+        Btn::Plain => (mix(p.surface, p.surface2, h), mix(p.line2, p.muted, h * 0.6), p.text),
+        Btn::Ghost => (mix(Color32::TRANSPARENT, p.accent_soft, h), Color32::TRANSPARENT, mix(p.muted, p.text, h)),
+        Btn::Danger => (mix(p.surface, p.bad_soft, h), mix(p.line2, p.bad, h * 0.6), p.bad),
+    }
+}
 /// Knop (32 px hoog, groot 40 px); `width` vult een vaste breedte, `lead` zet een pictogram voor de tekst.
 pub fn button_ex(ui: &mut Ui, label: &str, kind: Btn, big: bool, enabled: bool, width: Option<f32>, lead: Option<Icon>) -> Response {
     let p = pal(ui.ctx());
@@ -350,12 +416,7 @@ pub fn button_ex(ui: &mut Ui, label: &str, kind: Btn, big: bool, enabled: bool, 
     if let Some(w) = width { size.x = w.max(size.x); }
     let (rect, resp) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
     let h = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered() && enabled, 0.1);
-    let (fill, stroke, fg) = match kind {
-        Btn::Primary => (mix(p.accent, p.accent2, h), Color32::TRANSPARENT, on_accent(&p)),
-        Btn::Plain => (mix(p.surface, p.surface2, h), mix(p.line2, p.muted, h * 0.6), p.text),
-        Btn::Ghost => (mix(Color32::TRANSPARENT, p.accent_soft, h), Color32::TRANSPARENT, mix(p.muted, p.text, h)),
-        Btn::Danger => (mix(p.surface, p.bad_soft, h), mix(p.line2, p.bad, h * 0.6), p.bad),
-    };
+    let (fill, stroke, fg) = btn_colors(&p, kind, h);
     let op = if enabled { 1.0 } else { 0.4 };
     ui.painter().rect_filled(rect, R, fill.gamma_multiply(op));
     if stroke != Color32::TRANSPARENT { ui.painter().rect_stroke(rect, R, Stroke::new(1.0, stroke.gamma_multiply(op)), StrokeKind::Inside); }
@@ -408,14 +469,6 @@ pub fn badge(ui: &mut Ui, label: &str, kind: Option<Kind>) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + 15.0, g.size().y), Sense::hover());
     status_at(ui.painter(), rect.left_center(), label, kind, &p);
     resp
-}
-/// Klein kadertje met een woord erin ("aanbevolen"); geeft de breedte terug.
-pub fn tag_at(painter: &Painter, left_center: Pos2, label: &str, p: &Pal) -> f32 {
-    let g = painter.layout_no_wrap(label.to_owned(), mono(10.5), p.muted);
-    let r = Rect::from_min_size(pos2(left_center.x, left_center.y - (g.size().y + 6.0) / 2.0), g.size() + vec2(12.0, 6.0));
-    painter.rect_stroke(r, 4.0, Stroke::new(1.0, p.line2), StrokeKind::Inside);
-    painter.galley(r.center() - g.size() / 2.0, g, p.muted);
-    r.width()
 }
 /// Rondje met een letter (gebruiker of vriend).
 pub fn avatar_at(painter: &Painter, center: Pos2, name: &str, size: f32, p: &Pal) {
@@ -551,23 +604,21 @@ pub fn inset<T>(ui: &mut Ui, left: f32, right: f32, add: impl FnOnce(&mut Ui) ->
     }).inner
 }
 
-// ───────────────────────── stappen, keuzes, uitleg ─────────────────────────
-/// Kleine "i" met uitleg als je erover beweegt. Voor uitleg die niet nodig is om te kiezen.
-pub fn info_tip(ui: &mut Ui, tip: &str) -> Response {
-    let p = pal(ui.ctx());
-    let (r, resp) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-    icon(ui.painter(), r.shrink(1.0), Icon::Info, if resp.hovered() { p.text } else { p.muted }, 1.3);
-    resp.on_hover_ui(|ui| { ui.set_max_width(300.0); para(ui, tip, 13.0, pal(ui.ctx()).text); })
-}
+// ───────────────────────── stappen en keuzes ─────────────────────────
 /// Knop met alleen een pictogram (32×32, zonder rand) en uitleg als je erover beweegt.
-pub fn icon_button(ui: &mut Ui, ic: Icon, tip: &str) -> Response {
+pub fn icon_button(ui: &mut Ui, ic: Icon, tip: &str) -> Response { icon_btn(ui, ic, tip, Btn::Ghost, true) }
+/// Knop met alleen een pictogram (32×32) in de stijl van `button`, met uitleg als je erover beweegt.
+pub fn icon_btn(ui: &mut Ui, ic: Icon, tip: &str, kind: Btn, enabled: bool) -> Response {
     let p = pal(ui.ctx());
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::click());
-    let h = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.1);
-    ui.painter().rect_filled(rect, R, mix(Color32::TRANSPARENT, p.accent_soft, h));
-    let s = if ic == Icon::GitHub { 17.0 } else { 18.0 };
-    icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(s)), ic, mix(p.muted, p.text, h), 1.5);
-    if resp.hovered() { ui.ctx().set_cursor_icon(CursorIcon::PointingHand); }
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(32.0), if enabled { Sense::click() } else { Sense::hover() });
+    let h = ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered() && enabled, 0.1);
+    let (fill, stroke, fg) = btn_colors(&p, kind, h);
+    let op = if enabled { 1.0 } else { 0.4 };
+    ui.painter().rect_filled(rect, R, fill.gamma_multiply(op));
+    if stroke != Color32::TRANSPARENT { ui.painter().rect_stroke(rect, R, Stroke::new(1.0, stroke.gamma_multiply(op)), StrokeKind::Inside); }
+    let s = match (ic, kind) { (Icon::GitHub, _) => 17.0, (_, Btn::Ghost) => 18.0, _ => 16.0 };
+    icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(s)), ic, fg.gamma_multiply(op), 1.5);
+    if resp.hovered() && enabled { ui.ctx().set_cursor_icon(CursorIcon::PointingHand); }
     resp.on_hover_text(tip)
 }
 /// Schakelaar met een tekst erachter. De aanroeper zet de waarde om bij `.clicked()`.
@@ -678,19 +729,4 @@ pub fn step_indicator(ui: &mut Ui, labels: &[&str], cur: usize, skipped: &[bool]
         x += item_w[i] + gap;
     }
     clicked
-}
-/// Kopje van een onderdeel met een "i" voor de uitleg; rechts een korte tekst.
-pub fn sec_head_tip(ui: &mut Ui, title: &str, right: &str, tip: &str) {
-    let p = pal(ui.ctx());
-    ui.scope(|ui| {
-        ui.spacing_mut().interact_size.y = 0.0;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            text(ui, title, bold(15.0), p.text);
-            info_tip(ui, tip);
-            if !right.is_empty() {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { text(ui, right, f(12.5), p.muted); });
-            }
-        });
-    });
 }

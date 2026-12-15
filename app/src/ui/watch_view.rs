@@ -37,7 +37,7 @@ pub struct WatchUi {
     /// De watcher is klaar, maar de gebruiker wil opnieuw instellen.
     editing: bool,
     show_events: bool,
-    /// Alleen voor de tests: de knop "Start met kijken" is al eens vanzelf ingedrukt.
+    /// Alleen voor de tests: de knop "Start" is al eens vanzelf ingedrukt.
     went: bool,
 }
 
@@ -122,17 +122,17 @@ impl App {
         if stale && self.watch.opts_job.is_none() && !watch::running() { self.watch_load(ctx, false); }
         if let Some(r) = take(&mut self.watch.start_job) {
             match r {
-                Ok(()) => { self.watch.err = None; self.watch.editing = false; self.toast("De app kijkt nu naar vrije plaatsen."); }
+                Ok(()) => { self.watch.err = None; self.watch.editing = false; self.toast("Kijken gestart"); }
                 Err(e) => self.watch.err = Some(e),
             }
         }
-        if take(&mut self.watch.stop_job).is_some() { self.watch.opts_at = None; self.toast("Gestopt met kijken."); }
+        if take(&mut self.watch.stop_job).is_some() { self.watch.opts_at = None; self.toast("Gestopt"); }
     }
     /// Opent "Vrije plaatsen" met deze locatie en precies deze blokken (dag, blok-id) aangevinkt, bv. de blokken die
     /// bij het reserveren niet lukten. Starten doe je zelf. Kijkt de app al, dan eerst dat stoppen.
     pub(super) fn watch_follow(&mut self, ctx: &Context, loc: i64, blocks: &[(String, i64)]) {
         self.tab = super::Tab::Watch;
-        if watch::running() { self.toast("Er wordt al gekeken naar vrije plaatsen. Stop dat eerst om deze blokken te volgen."); return; }
+        if watch::running() { self.toast("Stop eerst het huidige kijken"); return; }
         let w = &mut self.watch;
         w.loc = loc;
         w.prefilled = true;
@@ -154,12 +154,6 @@ impl App {
 
     // ───────────────────────── instellen ─────────────────────────
     fn watch_setup(&mut self, ui: &mut Ui) {
-        let p = pal(ui.ctx());
-        ui.scope(|ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
-            text(ui, "Vrije plaatsen", bold(24.0), p.text);
-            para(ui, "Volzet? Kies de blokken die je wil. De app meldt het zodra er een plaats vrijkomt.", 14.0, p.muted);
-        });
         card(ui, 20, |ui| self.watch_sec_what(ui));
         card(ui, 20, |ui| self.watch_sec_start(ui));
     }
@@ -172,10 +166,8 @@ impl App {
 
     fn watch_sec_what(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
-        let p = pal(&ctx);
         ui.spacing_mut().item_spacing.y = 10.0;
-        sec_head(ui, "Locatie", "");
-        let cur = self.locations.iter().find(|l| l.id == self.watch.loc).map(loc_label).unwrap_or_else(|| "Laden…".into());
+        let cur = self.locations.iter().find(|l| l.id == self.watch.loc).map(loc_label).unwrap_or_else(|| "…".into());
         let mut pick = None;
         egui::ComboBox::from_id_salt("watch-loc").selected_text(egui::RichText::new(cur).font(f(14.0)))
             .icon(|ui, rect, _, open| icon(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(12.0)), if open { Icon::ChevUp } else { Icon::ChevDown }, pal(ui.ctx()).muted, 1.6))
@@ -195,21 +187,18 @@ impl App {
         hline(ui);
         ui.add_space(8.0);
         let days = match self.watch.opts.clone() {
-            None => { ui.horizontal(|ui| { spinner(ui, 18.0); text(ui, "Blokken laden…", f(14.0), p.muted); }); return; }
+            None => { spinner(ui, 18.0); return; }
             Some(Err(e)) => {
                 note(ui, Kind::Bad, &e);
-                if button(ui, "Opnieuw proberen", Btn::Plain, false, self.watch.opts_job.is_none()).clicked() { self.watch_load(&ctx, true); }
+                if icon_btn(ui, Icon::Refresh, "Opnieuw proberen", Btn::Plain, self.watch.opts_job.is_none()).clicked() { self.watch_load(&ctx, true); }
                 return;
             }
             Some(Ok(d)) => d,
         };
         if days.is_empty() {
-            note(ui, Kind::Info, "Voor deze locatie is er nu geen dag waarvan de reservatie al open is. Een dag die nog moet openen, plan je bij **Reserveren**.");
+            note(ui, Kind::Info, "Geen dagen met open reservaties.");
             return;
         }
-        let n = self.watch.slot_sel.len();
-        sec_head_tip(ui, "Dagen en blokken", &if n > 0 { format!("{} gekozen", blocks(n)) } else { String::new() },
-            "Je ziet de dagen waarvan de reservatie al open is. De cijfers komen van Blokmap en worden hier af en toe ververst. Een dag die nog moet openen, plan je bij **Reserveren**.");
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
             for d in &days {
@@ -224,7 +213,6 @@ impl App {
                 }
             }
         });
-        if self.watch.day_sel.is_empty() { text(ui, "Kies een dag om de blokken te zien.", f(13.0), p.muted); }
         for d in &days {
             if self.watch.day_sel.contains(&d.day) { self.watch_day(ui, d); }
         }
@@ -240,10 +228,10 @@ impl App {
             eyebrow(ui, &fmt_day_long(&d.day));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 14.0;
-                if d.slots.iter().any(|s| self.watch.slot_sel.contains(&s.id)) && link(ui, "Wissen", 13.0).clicked() {
+                if d.slots.iter().any(|s| self.watch.slot_sel.contains(&s.id)) && icon_button(ui, Icon::Cross, "Wissen").clicked() {
                     for s in &d.slots { self.watch.slot_sel.remove(&s.id); }
                 }
-                if !full.is_empty() && link(ui, &format!("Alle volzette ({})", full.len()), 13.0).clicked() { self.watch.slot_sel.extend(full.iter().copied()); }
+                if !full.is_empty() && chip(ui, "Alle volzette", false).clicked() { self.watch.slot_sel.extend(full.iter().copied()); }
             });
         });
         let gap = 8.0;
@@ -262,14 +250,14 @@ impl App {
                         match s.free {
                             Some(0) => ("volzet".to_string(), Some(p.bad)),
                             Some(n) => (format!("{n} vrij"), Some(p.ok)),
-                            None => ("bezetting onbekend".to_string(), None),
+                            None => ("?".to_string(), None),
                         }
                     };
                     let mut x = r.left() + 38.0;
                     if let Some(c) = dot { pt.circle_filled(pos2(x + 3.5, r.center().y + 10.5), 3.0, c.gamma_multiply(op)); x += 12.0; }
                     pt.text(pos2(x, r.center().y + 10.0), Align2::LEFT_CENTER, label, f(12.0), p.muted.gamma_multiply(op));
                     if resp.clicked() {
-                        if s.mine { self.toast("Voor dit blok heb je al een reservatie."); }
+                        if s.mine { self.toast("Heb je al"); }
                         else if sel { self.watch.slot_sel.remove(&s.id); }
                         else { self.watch.slot_sel.insert(s.id); }
                     }
@@ -319,41 +307,28 @@ impl App {
         if !day_opts.contains(&self.watch.from_day) { self.watch.from_day = today.clone(); }
         if !day_opts.contains(&self.watch.until_day) { self.watch.until_day = last_day.clone(); }
 
-        sec_head_tip(ui, "Kijkvenster", "", "Van wanneer tot wanneer de app kijkt. Ze kijkt ongeveer elke minuut, en om de 10 seconden rond het moment waarop reservaties vervallen van wie niet incheckte. Je pc moet aan staan en online zijn.");
         let w = &mut self.watch;
         window_row(ui, "Van", "Nu", "Later", &mut w.from_later, &mut w.from_day, &mut w.from_time, "09:15", &day_opts, "watch-from");
-        window_row(ui, "Tot", "Het laatste blok voorbij is", "Eerder", &mut w.until_custom, &mut w.until_day, &mut w.until_time, "12:00", &day_opts, "watch-until");
+        window_row(ui, "Tot", "Laatste blok", "Eerder", &mut w.until_custom, &mut w.until_day, &mut w.until_time, "12:00", &day_opts, "watch-until");
         ui.add_space(4.0);
         hline(ui);
         ui.add_space(4.0);
         let (zone_ids, zone_names) = self.watch_zones();
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            if toggle(ui, self.watch.auto_book, "Meteen reserveren").clicked() { self.watch.auto_book = !self.watch.auto_book; }
-            info_tip(ui, "Aan: de app neemt de plaats zelf zodra ze vrijkomt en meldt je het resultaat. Uit: je krijgt alleen een melding en reserveert zelf op blokmap.com. De app stuurt dan nooit een aanvraag.");
-        });
+        let tip = "Aan: de app neemt de plaats zelf. Uit: alleen een melding; de app stuurt dan nooit een aanvraag.";
+        if toggle(ui, self.watch.auto_book, "Meteen reserveren").on_hover_text(tip).clicked() { self.watch.auto_book = !self.watch.auto_book; }
         if self.watch.auto_book {
-            note(ui, Kind::Warn, "Kom je niet opdagen in een zone met check-in, dan zet Blokmap je op **afwezig**. Zet dit alleen aan voor blokken waarop je zeker komt.");
-            if !zone_names.is_empty() { text(ui, &format!("Met je zonevoorkeur: {}", zone_names.join(" → ")), f(13.0), p.muted); }
-        }
-        let now_free = chosen.iter().filter(|(_, s)| s.free.unwrap_or(0) > 0).count();
-        if now_free > 0 {
-            note(ui, Kind::Info, &format!("Op {} van je gekozen blokken is nu al plaats: {}.", now_free, if self.watch.auto_book { "de app reserveert die meteen" } else { "je krijgt meteen een melding" }));
+            note(ui, Kind::Warn, "Alleen voor blokken waarop je **zeker komt** (anders: afwezig).");
+            if !zone_names.is_empty() { text(ui, &zone_names.join(" → "), f(13.0), p.muted); }
         }
         let window = if chosen.is_empty() { Err(String::new()) } else { self.watch_window(&chosen) };
-        if let Ok((from, until)) = &window {
-            let from_txt = if *from <= now_ms() + 30_000 { "van nu".to_string() } else { format!("vanaf {}", fmt_when_short(*from)) };
-            para(ui, &format!("De app kijkt **{from_txt}** tot **{}** naar {}.", fmt_when_short(*until), blocks(chosen.len())), 13.5, p.muted);
-        } else if let Err(e) = &window {
-            if !e.is_empty() { note(ui, Kind::Bad, e); }
-        }
+        if let Err(e) = &window { if !e.is_empty() { note(ui, Kind::Bad, e); } }
         if let Some(e) = self.watch.err.clone() { note(ui, Kind::Bad, &e); }
         let busy = self.watch.start_job.is_some();
-        let label = if busy { "Bezig…" } else if chosen.is_empty() { "Kies eerst een blok" } else { "Start met kijken" };
+        let label = if busy { "Bezig…".to_string() } else if chosen.is_empty() { "Start".to_string() } else { format!("Start · {}", blocks(chosen.len())) };
         let bw = ui.available_width();
         // Alleen voor de tests (BLOKMAP_UI=watchpick,watchgo): zelf op de knop drukken.
         let auto_go = self.dbg("watchgo") && !self.watch.went && !busy && !watch::running();
-        if button_ex(ui, label, Btn::Primary, true, window.is_ok() && !busy, Some(bw), None).clicked() || (auto_go && window.is_ok()) {
+        if button_ex(ui, &label, Btn::Primary, true, window.is_ok() && !busy, Some(bw), Some(Icon::Bell)).clicked() || (auto_go && window.is_ok()) {
             self.watch.went = true;
             if let Ok((from_ms, until_ms)) = window {
                 let mut days: Vec<CfgDay> = Vec::new();
@@ -369,7 +344,6 @@ impl App {
                 self.watch.start_job = Some(Job::spawn(&ctx, move || watch::start(cfg)));
             }
         }
-        text(ui, "Laat de app open; minimaliseren mag. Begint het kijkvenster later, dan start Windows de app zelf.", f(12.5), p.muted);
     }
 
     // ───────────────────────── opvolgen ─────────────────────────
@@ -384,59 +358,49 @@ impl App {
                 ui.spacing_mut().item_spacing.y = 4.0;
                 match st.phase {
                     "waiting" => {
-                        eyebrow(ui, "Ingesteld");
-                        text(ui, &format!("Kijken begint {}", fmt_when_short(cfg.from_ms)), bold(22.0), p.text);
+                        eyebrow(ui, "Begint");
+                        text(ui, &fmt_when_short(cfg.from_ms), bold(22.0), p.text);
                         let sub = match st.task_at {
-                            Some(t) => format!("Windows start de app zelf om {}. Je mag dit venster sluiten; laat je pc aan en aan de stroom.", fmt_hm(t)),
-                            None => "Laat de app open tot dan; minimaliseren mag.".to_string(),
+                            Some(_) => "Venster mag dicht · pc aan",
+                            None => "Venster open laten · pc aan",
                         };
-                        para(ui, &sub, 14.0, p.muted);
+                        text(ui, sub, f(13.0), p.muted);
                     }
                     "done" => {
                         eyebrow(ui, "Klaar");
                         let booked = st.slots.iter().filter(|s| s.status == "booked").count();
-                        text(ui, &if booked > 0 { format!("{} gereserveerd", blocks(booked)) } else { "Klaar met kijken".to_string() }, bold(22.0), p.text);
-                        let why = st.events.iter().rev().find(|e| e.kind == "info").map(|e| e.text.clone()).unwrap_or_else(|| "De app kijkt niet meer.".to_string());
-                        para(ui, &why, 14.0, p.muted);
+                        text(ui, &if booked > 0 { format!("{} gereserveerd", blocks(booked)) } else { "Gestopt".to_string() }, bold(22.0), p.text);
+                        if let Some(why) = st.events.iter().rev().find(|e| e.kind == "info") { para(ui, &why.text, 13.5, p.muted); }
                     }
                     _ => {
-                        eyebrow(ui, if st.burst { "De app kijkt nu extra vaak" } else { "De app kijkt" });
+                        eyebrow(ui, if st.burst { "Kijkt extra vaak" } else { "Kijkt" });
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 10.0;
                             let (r, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
                             let t = (ui.input(|i| i.time) * 2.4).sin() as f32 * 0.5 + 0.5;
                             ui.painter().circle_filled(r.center(), 5.0, mix(p.ok, p.surface, t * 0.55));
-                            text(ui, &format!("{} in het oog", blocks(open)), bold(22.0), p.text);
+                            text(ui, &blocks(open), bold(22.0), p.text);
                         });
-                        let mut sub = match st.last_check { Some(t) => format!("Laatst gekeken om {}", fmt_time(t)), None => "Eerste keer kijken…".to_string() };
+                        let mut sub = st.last_check.map(fmt_time).unwrap_or_else(|| "…".to_string());
                         if let Some(n) = st.next_check.filter(|n| *n > now) { sub.push_str(&format!(" · opnieuw {}", in_text(n - now))); }
-                        para(ui, &sub, 14.0, p.muted);
+                        text(ui, &sub, f(13.0), p.muted);
                     }
                 }
                 if let Some(e) = &st.error {
                     ui.add_space(6.0);
-                    note(ui, Kind::Warn, &format!("Blokmap antwoordt even niet goed ({e}). De app probeert het vanzelf opnieuw."));
+                    note(ui, Kind::Warn, &format!("Blokmap antwoordt niet ({e})"));
                 }
                 ui.add_space(12.0);
                 hline(ui);
                 ui.add_space(8.0);
-                let mode = if cfg.auto_book { "meteen reserveren" } else { "alleen melden" };
+                let mode = if cfg.auto_book { "meteen reserveren" } else { "melden" };
                 let until = if st.running { format!("  ·  tot {}", fmt_when_short(cfg.until_ms)) } else { String::new() };
                 para(ui, &format!("{}  ·  {}{}", cfg.loc_name, mode, until), 13.5, p.muted);
-                if st.running {
-                    if let Some(r) = st.next_release.filter(|r| *r > now - 6 * 60_000) {
-                        let day = bxl(r).format("%Y-%m-%d").to_string();
-                        let when = if day == today_bxl() { format!("om {}", fmt_hm(r)) } else { format!("{} om {}", fmt_day_short(&day), fmt_hm(r)) };
-                        text(ui, &format!("Reservaties van wie niet incheckt, vervallen {when}."), f(13.0), p.muted)
-                            .on_hover_text("Rond dat moment kijkt de app om de 10 seconden in plaats van elke minuut.");
-                    }
-                }
             });
         });
 
         card(ui, 20, |ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
-            sec_head(ui, "Blokken", "");
             if st.slots.is_empty() {
                 // Nog niets opgehaald: toon wat er gevolgd wordt.
                 let slots: Vec<WatchedSlot> = cfg.days.iter().flat_map(|d| d.slot_ids.iter().zip(d.slot_labels.iter()).map(|(id, l)| WatchedSlot { id: *id, day: d.day.clone(), label: l.clone(), status: "watching", ..Default::default() })).collect();
@@ -444,16 +408,14 @@ impl App {
             } else {
                 watched_list(ui, &st.slots);
             }
-            if cfg.auto_book && st.running { note(ui, Kind::Warn, "De app reserveert zodra er plaats is. Kom je niet opdagen in een zone met check-in, dan zet Blokmap je op **afwezig**."); }
-            else if st.running { text(ui, "Je krijgt een Windows-melding. Reserveren doe je daarna zelf op blokmap.com.", f(12.5), p.muted); }
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if st.running {
-                        if button(ui, if self.watch.stop_job.is_some() { "Stoppen…" } else { "Stoppen met kijken" }, Btn::Danger, false, self.watch.stop_job.is_none()).clicked() {
+                        if button_ex(ui, "Stop", Btn::Danger, false, self.watch.stop_job.is_none(), None, Some(Icon::Stop)).clicked() {
                             self.watch.stop_job = Some(Job::spawn(&ctx, watch::stop));
                         }
-                        if st.slots.iter().any(|s| s.status == "free") && button(ui, "Blokmap openen", Btn::Primary, false, true).clicked() { crate::win::open_url("https://blokmap.com"); }
-                    } else if button(ui, "Opnieuw instellen", Btn::Primary, false, true).clicked() {
+                        if st.slots.iter().any(|s| s.status == "free") && button_ex(ui, "Blokmap", Btn::Primary, false, true, None, Some(Icon::External)).clicked() { crate::win::open_url("https://blokmap.com"); }
+                    } else if button_ex(ui, "Opnieuw", Btn::Primary, false, true, None, Some(Icon::Refresh)).clicked() {
                         self.watch.editing = true;
                         self.watch.opts_at = None;
                     }
@@ -465,9 +427,10 @@ impl App {
             card(ui, 20, |ui| {
                 ui.spacing_mut().item_spacing.y = 10.0;
                 ui.horizontal(|ui| {
-                    text(ui, "Wat gebeurde er?", bold(15.0), p.text);
+                    text(ui, "Logboek", bold(15.0), p.text);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if st.events.len() > 3 && button(ui, if self.watch.show_events { "Minder tonen" } else { "Alles tonen" }, Btn::Ghost, false, true).clicked() { self.watch.show_events = !self.watch.show_events; }
+                        let more = self.watch.show_events;
+                        if st.events.len() > 3 && icon_button(ui, if more { Icon::ChevUp } else { Icon::ChevDown }, if more { "Minder" } else { "Alles" }).clicked() { self.watch.show_events = !more; }
                     });
                 });
                 let n = if self.watch.show_events { st.events.len() } else { 3 };
@@ -513,13 +476,13 @@ fn window_row(ui: &mut Ui, label: &str, a: &str, b: &str, custom: &mut bool, day
 /// Toestand van een gevolgd blok als tekst + kleur.
 fn watched_text(s: &WatchedSlot) -> (String, Option<Kind>) {
     match s.status {
-        "free" => (match s.free { Some(n) if n > 0 => format!("{n} vrij · gemeld"), _ => "Plaats vrij · gemeld".into() }, Some(Kind::Ok)),
-        "booking" => ("Aanvraag verstuurd…".into(), Some(Kind::Info)),
+        "free" => (match s.free { Some(n) if n > 0 => format!("{n} vrij · gemeld"), _ => "Vrij · gemeld".into() }, Some(Kind::Ok)),
+        "booking" => ("Bezig…".into(), Some(Kind::Info)),
         "booked" => ("Gereserveerd".into(), Some(Kind::Ok)),
         "mine" => ("Had je al".into(), None),
-        "failed" => ("Reserveren lukte niet".into(), Some(Kind::Bad)),
+        "failed" => ("Mislukt".into(), Some(Kind::Bad)),
         "ended" => ("Voorbij".into(), None),
-        _ => (match s.free { Some(0) => "Volzet".into(), Some(n) => format!("{n} vrij"), None => "Wacht op cijfers".into() }, if s.free == Some(0) { Some(Kind::Warn) } else { None }),
+        _ => (match s.free { Some(0) => "Volzet".into(), Some(n) => format!("{n} vrij"), None => "…".into() }, if s.free == Some(0) { Some(Kind::Warn) } else { None }),
     }
 }
 /// De lijst van gevolgde blokken, met een tussenkop per dag als er meerdere dagen zijn.

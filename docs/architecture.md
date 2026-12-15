@@ -86,7 +86,7 @@ All task names come from `BLOKMAP_TASK` (default `BlokmapReserveren`). All are r
 | Task | Created by | Starts | Removed |
 |---|---|---|---|
 | `{task}` | *Automatisch* in the plan (`win::schedule_task`) | `--auto`, with a main start 10 minutes before opening and backup starts at −5, −2, +3 and +8 minutes | *Annuleren*, or a new plan |
-| `{task}Vrij` | *Vrije plaatsen* with a later start (`win::schedule_watch`) | `--watch`, once | *Stoppen met kijken* |
+| `{task}Vrij` | *Vrije plaatsen* with a later start (`win::schedule_watch`) | `--watch`, once | *Stop* |
 | `{task}Wacht` | the guard thread only (`win::schedule_guard`), when the Incheckwacht is on with *Ook als de app gesloten is* | `--guard`, once, 90 s before the next guard moment | by the guard thread when nothing is pending, when the mode is off, on logout, or when the wake option is off; at quit if the mode is off or the wake option is off and the thread had not done it yet |
 
 The guard keeps at most one `{task}Wacht` task and only re-registers it when the moment shifts by more than 30 s or the exe moved; `taskAt` and `taskExe` in its file remember the registered time and exe. Within 90 s of a moment the thread leaves the task alone (it already started this app); if the app quits then, `guard::leave_task` registers a new one for `max(moment − 90 s, now + 45 s)`, because a task that already fired counts as no task.

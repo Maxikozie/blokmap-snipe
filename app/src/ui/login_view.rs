@@ -4,7 +4,7 @@ use super::{page, App, Job};
 use crate::api;
 use crate::login;
 use crate::win;
-use egui::{pos2, vec2, Align, Align2, Layout, Margin, Rect, Stroke, Ui, UiBuilder};
+use egui::{pos2, vec2, Align, Layout, Margin, Rect, Stroke, Ui, UiBuilder};
 use std::sync::OnceLock;
 
 const BAR_H: f32 = 52.0;
@@ -39,7 +39,7 @@ impl App {
         let (mut back, mut restart) = (false, false);
         ui.scope_builder(UiBuilder::new().max_rect(bar.shrink2(vec2(14.0, 0.0))).layout(Layout::left_to_right(Align::Center)), |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            if button_ex(ui, "Terug", Btn::Ghost, false, !busy, None, Some(Icon::Back)).clicked() { back = true; }
+            if icon_btn(ui, Icon::Back, "Terug", Btn::Ghost, !busy).clicked() { back = true; }
             ui.add_space(6.0);
             let (secure, host) = split_url(&url);
             if !host.is_empty() && !busy {
@@ -48,13 +48,11 @@ impl App {
                 if loading { ui.add_space(2.0); spinner(ui, 14.0); }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if button(ui, "Opnieuw beginnen", Btn::Ghost, false, !busy).clicked() { restart = true; }
-                if ui.available_width() > 430.0 { text(ui, "Log in zoals altijd. De app merkt vanzelf wanneer je klaar bent.", f(12.5), p.muted); }
+                if icon_btn(ui, Icon::Refresh, "Opnieuw beginnen", Btn::Ghost, !busy).clicked() { restart = true; }
             });
         });
         ui.painter().rect_filled(area, 0.0, p.surface);
-        spinner_at(ui, area.center() - vec2(0.0, 18.0), 24.0, p.accent, p.line);
-        ui.painter().text(area.center() + vec2(0.0, 18.0), Align2::CENTER_CENTER, if busy { "Je login overnemen…" } else { "Blokmap laden…" }, f(14.0), p.muted);
+        spinner_at(ui, area.center(), 24.0, p.accent, p.line);
         if back { self.web = None; return None; }
         if restart { if let Some(w) = self.web.as_ref() { w.restart(); w.focus(); } }
         if busy { None } else { Some(area) }
@@ -66,22 +64,25 @@ impl App {
         card(ui, 28, |ui| {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 10.0;
-                text(ui, "Log in met je Blokmap-account", bold(22.0), p.text);
-                para(ui, "Zo kan de app straks **namens jou** reserveren. Je logt in op de echte Blokmap-site, hier in de app. Je wachtwoord komt nooit bij de app zelf terecht.", 14.0, p.muted);
+                text(ui, "Inloggen bij Blokmap", bold(22.0), p.text);
                 if let Some(msg) = self.login_msg.clone() { note(ui, Kind::Bad, &msg); }
                 ui.add_space(6.0);
                 if self.web_failed {
-                    note(ui, Kind::Warn, "Het ingebouwde inlogvenster werkt niet op deze pc. Gebruik een van de manieren hieronder.");
-                } else if button_ex(ui, "Inloggen op Blokmap", Btn::Primary, true, true, None, Some(Icon::Login)).clicked() {
+                    note(ui, Kind::Warn, "Het inlogvenster werkt niet op deze pc. Kies hieronder.");
+                } else if button_ex(ui, "Inloggen", Btn::Primary, true, true, Some(ui.available_width()), Some(Icon::Login)).clicked() {
                     self.login_msg = None;
                     self.web_request = true;
                 }
-                para(ui, "Met Google, je UGent-account (Microsoft) of e-mail: net zoals op de site.", 12.5, p.muted);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    icon_ui(ui, 13.0, Icon::Lock, p.muted);
+                    text(ui, "Je wachtwoord ziet de app nooit", f(12.5), p.muted);
+                });
             });
             ui.add_space(14.0);
             hline(ui);
             ui.add_space(4.0);
-            disclosure(ui, "Lukt het niet? Andere manieren om in te loggen", &mut self.alt_open);
+            disclosure(ui, "Andere manieren", &mut self.alt_open);
             if self.alt_open {
                 ui.add_space(6.0);
                 self.login_alternatives(ui);
@@ -95,43 +96,44 @@ impl App {
         ui.spacing_mut().item_spacing.y = 10.0;
         if can_edge() {
             inner_frame(ui, Margin::same(16), false, |ui| {
-                text(ui, "Inloggen in een Edge-venster", sb(14.5), p.text);
-                para(ui, "Weigert Google of Microsoft de login in de app? Dan opent er een gewoon Edge-venster (met een eigen profiel, los van je gewone browser). Daar log je in; de app neemt je login over als je klaar bent.", 13.5, p.muted);
-                ui.add_space(2.0);
-                if button(ui, "Edge-venster openen", Btn::Plain, false, true).clicked() {
-                    match login::start_window_login() {
-                        Ok(()) => { self.edge_mode = true; self.edge_reading = false; self.login_msg = None; }
-                        Err(e) => self.login_msg = Some(e.msg()),
-                    }
-                }
+                ui.horizontal(|ui| {
+                    text(ui, "Edge-venster", sb(14.5), p.text).on_hover_text("Weigert Google of Microsoft de login in de app? Log dan in in een apart Edge-venster.");
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if button_ex(ui, "Openen", Btn::Plain, false, true, None, Some(Icon::External)).clicked() {
+                            match login::start_window_login() {
+                                Ok(()) => { self.edge_mode = true; self.edge_reading = false; self.login_msg = None; }
+                                Err(e) => self.login_msg = Some(e.msg()),
+                            }
+                        }
+                    });
+                });
             });
         }
         inner_frame(ui, Margin::same(16), false, |ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
-            text(ui, "Inloggen met cookies (handmatig)", sb(14.5), p.text);
-            note(ui, Kind::Info, "**Wat zijn cookies?** Als je inlogt op een website, bewaart je browser een soort digitaal toegangsbewijs: een cookie. Met dat bewijs weet Blokmap dat jij het bent. Door het hier te plakken, kan de app voor jou reserveren.");
+            text(ui, "Met cookies", sb(14.5), p.text);
             numbered(ui, 1, |ui| {
-                para(ui, "Open blokmap.com in je gewone browser (Chrome of Edge) en **log in**.", 13.5, p.text);
-                if link(ui, "blokmap.com openen", 13.0).clicked() { win::open_url("https://blokmap.com"); }
-            });
-            numbered(ui, 2, |ui| {
-                para(ui, "Installeer de gratis extensie **Cookie-Editor** en klik op \"Toevoegen\".", 13.5, p.text);
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().interact_size.y = 0.0;
-                    if link(ui, "Voor Chrome", 13.0).clicked() { win::open_url("https://chromewebstore.google.com/detail/cookie-editor/hlkenndednhfkekhgcdicdfddnkalmdm"); }
-                    text(ui, "·", f(13.0), p.muted);
-                    if link(ui, "Voor Edge", 13.0).clicked() { win::open_url("https://microsoftedge.microsoft.com/addons/detail/cookieeditor/neaplmfkghagebokkhpjpoebhdledlfi"); }
+                    para(ui, "Log in op **blokmap.com**", 13.5, p.text);
+                    if link(ui, "openen", 13.0).clicked() { win::open_url("https://blokmap.com"); }
                 });
             });
-            numbered(ui, 3, |ui| { para(ui, "Ga terug naar het tabblad van blokmap.com. Klik rechtsboven op het **puzzelstukje** en dan op **Cookie-Editor**.", 13.5, p.text); });
-            numbered(ui, 4, |ui| { para(ui, "Klik onderaan op **Export** en kies **JSON**. Je cookies staan nu op je klembord (je ziet \"Copied\").", 13.5, p.text); });
-            numbered(ui, 5, |ui| { para(ui, "Klik in het vak hieronder, druk op **Ctrl + V** en klik op **Inloggen met cookies**.", 13.5, p.text); });
+            numbered(ui, 2, |ui| {
+                ui.horizontal(|ui| {
+                    para(ui, "Installeer **Cookie-Editor**", 13.5, p.text);
+                    if link(ui, "Chrome", 13.0).clicked() { win::open_url("https://chromewebstore.google.com/detail/cookie-editor/hlkenndednhfkekhgcdicdfddnkalmdm"); }
+                    text(ui, "·", f(13.0), p.muted);
+                    if link(ui, "Edge", 13.0).clicked() { win::open_url("https://microsoftedge.microsoft.com/addons/detail/cookieeditor/neaplmfkghagebokkhpjpoebhdledlfi"); }
+                });
+            });
+            numbered(ui, 3, |ui| { para(ui, "Cookie-Editor → **Export** → **JSON**", 13.5, p.text); });
+            numbered(ui, 4, |ui| { para(ui, "Plak hieronder (**Ctrl + V**)", 13.5, p.text); });
             ui.add(egui::TextEdit::multiline(&mut self.cookie_text)
-                .hint_text("Plak hier je cookies, bv. [{\"name\":\"blokmap_access_token\",\"value\":\"eyJ…\"}, …]")
+                .hint_text("[{\"name\":\"blokmap_access_token\",\"value\":\"eyJ…\"}, …]")
                 .desired_rows(4).desired_width(f32::INFINITY).font(mono(12.5)).margin(egui::Margin::same(10)));
             let busy = self.manual_job.is_some();
             ui.horizontal(|ui| {
-                if button(ui, if busy { "Controleren…" } else { "Inloggen met cookies" }, Btn::Primary, false, !busy && !self.cookie_text.trim().is_empty()).clicked() {
+                if button_ex(ui, if busy { "Controleren…" } else { "Inloggen" }, Btn::Primary, false, !busy && !self.cookie_text.trim().is_empty(), None, Some(Icon::Login)).clicked() {
                     let t = self.cookie_text.clone();
                     self.manual_msg = None;
                     self.manual_job = Some(Job::spawn(&ctx, move || login::manual_login(&t)));
@@ -139,14 +141,12 @@ impl App {
                 if busy { spinner(ui, 16.0); }
             });
             if let Some(m) = self.manual_msg.clone() { note(ui, Kind::Bad, &m); }
-            note(ui, Kind::Warn, "**Belangrijk:** sluit daarna blokmap.com in je browser en open het niet meer tot je reservatie klaar is. Anders kan Blokmap je sessie ongeldig maken. Deel je cookies met niemand: wie ze heeft, is jou op Blokmap.");
-            disclosure(ui, "Geen extensie willen installeren?", &mut self.noext_open);
+            note(ui, Kind::Warn, "Sluit daarna blokmap.com in je browser. Deel je cookies met **niemand**.");
+            disclosure(ui, "Zonder extensie", &mut self.noext_open);
             if self.noext_open {
-                numbered(ui, 1, |ui| { para(ui, "Open blokmap.com, log in en druk op **F12**.", 13.0, p.text); });
-                numbered(ui, 2, |ui| { para(ui, "Kies bovenaan **Application** (of **Toepassing**, eventueel via **»**), links **Cookies** → **https://blokmap.com**.", 13.0, p.text); });
-                numbered(ui, 3, |ui| { para(ui, "Kopieer de waarde (kolom Value) van **blokmap_access_token** en van **blokmap_refresh_token**.", 13.0, p.text); });
-                numbered(ui, 4, |ui| {
-                    para(ui, "Plak ze zo in het vak:", 13.0, p.text);
+                numbered(ui, 1, |ui| { para(ui, "blokmap.com → **F12** → **Application** → **Cookies**", 13.0, p.text); });
+                numbered(ui, 2, |ui| {
+                    para(ui, "Kopieer beide tokens en plak:", 13.0, p.text);
                     text(ui, "blokmap_access_token=WAARDE1; blokmap_refresh_token=WAARDE2", mono(12.0), p.muted);
                 });
             }
@@ -162,8 +162,8 @@ impl App {
         if !st.active {
             match st.status {
                 "ok" => { if let Some(me) = api::me() { self.after_login(&ctx, me); return; } self.edge_mode = false; }
-                "nocookies" => { self.edge_mode = false; self.login_msg = Some("Je was nog niet ingelogd op Blokmap toen het Edge-venster dichtging. Probeer opnieuw en klik pas op \"Ik ben ingelogd\" als je je Blokmap-overzicht ziet.".into()); }
-                "error" => { self.edge_mode = false; self.login_msg = Some(st.error.unwrap_or_else(|| "Inloggen mislukt. Probeer opnieuw.".into())); }
+                "nocookies" => { self.edge_mode = false; self.login_msg = Some("Nog niet ingelogd toen het Edge-venster dichtging.".into()); }
+                "error" => { self.edge_mode = false; self.login_msg = Some(st.error.unwrap_or_else(|| "Inloggen mislukt.".into())); }
                 _ => self.edge_mode = false,
             }
             return;
@@ -174,16 +174,14 @@ impl App {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 12.0;
                 spinner(ui, 18.0);
-                text(ui, match (st.status, reading) { (_, true) => "Je login overnemen…", ("waiting", _) => "Log in in het Edge-venster dat net opende", _ => "Edge-venster openen…" }, bold(17.0), p.text);
+                text(ui, match (st.status, reading) { (_, true) => "Login overnemen…", ("waiting", _) => "Log in in het Edge-venster", _ => "Edge-venster openen…" }, bold(17.0), p.text);
             });
             if st.status == "waiting" && !reading {
-                numbered(ui, 1, |ui| { para(ui, "Log in op Blokmap zoals altijd (Google, UGent/Microsoft of e-mail). Zie je het venster niet? Kijk in je taakbalk.", 13.5, p.text); });
-                numbered(ui, 2, |ui| { para(ui, "Zie je je Blokmap-overzicht? Klik dan hieronder op **Ik ben ingelogd**. Het Edge-venster gaat dan vanzelf dicht. Zelf sluiten mag ook.", 13.5, p.text); });
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    if button(ui, "Ik ben ingelogd", Btn::Primary, false, true).clicked() { self.edge_reading = true; login::done(); }
-                    if button(ui, "Venster opnieuw openen", Btn::Plain, false, true).clicked() { let _ = login::start_window_login(); }
-                    if button(ui, "Annuleren", Btn::Ghost, false, true).clicked() { login::cancel(); self.edge_mode = false; }
+                    if button_ex(ui, "Ik ben ingelogd", Btn::Primary, false, true, None, Some(Icon::Check)).clicked() { self.edge_reading = true; login::done(); }
+                    if icon_btn(ui, Icon::Refresh, "Venster opnieuw openen", Btn::Plain, true).clicked() { let _ = login::start_window_login(); }
+                    if icon_btn(ui, Icon::Cross, "Annuleren", Btn::Ghost, true).clicked() { login::cancel(); self.edge_mode = false; }
                 });
             }
         });

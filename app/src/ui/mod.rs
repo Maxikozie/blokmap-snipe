@@ -198,7 +198,7 @@ impl App {
         };
         app.start_boot(&cc.egui_ctx);
         app.update_job = Some(Job::spawn(&cc.egui_ctx, update::check));
-        if update::JUST_UPDATED.load(Ordering::SeqCst) { app.toast(format!("Bijgewerkt naar versie {}.", update::short(VERSION))); }
+        if update::JUST_UPDATED.load(Ordering::SeqCst) { app.toast(format!("Bijgewerkt naar {}", update::short(VERSION))); }
         app
     }
     fn dbg(&self, flag: &str) -> bool { self.debug.iter().any(|d| d == flag) }
@@ -278,7 +278,7 @@ impl App {
             match (b.session.me, b.session.expired, b.session.error) {
                 // ingelogd: het juiste scherm hangt af van de planning; die komt er zo aan
                 (Some(me), _, _) => { self.me = Some(me); if self.plan_job.is_none() || Self::engine_active() { self.route(ctx); } }
-                (None, true, _) => { self.to_login(Some("Je sessie is verlopen. Log opnieuw in.".into())); if Self::engine_active() { self.view = View::Status; } }
+                (None, true, _) => { self.to_login(Some("Sessie verlopen. Log opnieuw in.".into())); if Self::engine_active() { self.view = View::Status; } }
                 (None, _, err) => { self.to_login(err); if Self::engine_active() { self.view = View::Status; } }
             }
         }
@@ -289,7 +289,7 @@ impl App {
         if let Some(p) = take(&mut self.cancel_job) {
             self.plan = p;
             self.checks = None;
-            self.toast("Geannuleerd.");
+            self.toast("Geannuleerd");
             self.route(ctx);
         }
         if let Some(p) = take(&mut self.logout_job) {
@@ -335,7 +335,7 @@ impl App {
         if let Some(r) = take(&mut self.submit_job) {
             match r {
                 Ok(s) => {
-                    self.toast(if matches!(s, Scheduled::Task(_)) { "Gepland! Je mag het venster sluiten." } else { "Gestart." });
+                    self.toast(if matches!(s, Scheduled::Task(_)) { "Gepland" } else { "Gestart" });
                     self.view = View::Status;
                     self.checks = None;
                     self.refresh_plan(ctx);
@@ -495,10 +495,8 @@ impl eframe::App for App {
 }
 
 impl App {
-    /// Bovenbalk: logo, de tabbladen, en rechts je account, bijwerken, uitleg, thema en GitHub.
-    /// Is het venster smal, dan vallen eerst je naam (blijft als tooltip op het rondje), dan de naam van de app
-    /// en dan het versienummer op de knop "Bijwerken" weg. Is het nog te smal, dan worden "Hoe werkt het?" en
-    /// "Uitloggen" een pictogram, en pas daarna heet het derde tabblad kort "Reservaties".
+    /// Bovenbalk: logo, de tabbladen, en rechts pictogrammen (account, uitloggen, bijwerken, uitleg, thema, GitHub).
+    /// Is het venster smal, dan valt eerst de naam van de app weg en heet het derde tabblad kort "Reservaties".
     fn top_bar(&mut self, ui: &mut Ui, bar: Rect) {
         let ctx = ui.ctx().clone();
         let p = pal(&ctx);
@@ -506,7 +504,6 @@ impl App {
         ui.painter().line_segment([bar.left_bottom(), bar.right_bottom()], Stroke::new(1.0, p.line));
         let inner = bar.shrink2(vec2(16.0, 0.0));
         let tw = |s: &str, font: egui::FontId| ui.painter().layout_no_wrap(s.to_owned(), font, Color32::PLACEHOLDER).size().x;
-        let btn_w = |s: &str| tw(s, sb(13.5)) + 24.0;
         let me = self.me.clone().filter(|_| self.view != View::Login);
         let tabs = me.is_some();
         // stipjes: er loopt een reservatie terwijl je een ander tabblad bekijkt / er wordt gekeken naar vrije plaatsen
@@ -514,30 +511,13 @@ impl App {
         let n_dots = dots.iter().filter(|d| **d).count() as f32;
         // zoals `segmented`: per tabblad de tekst + 28, de rand 2 × 3, een stipje 12
         let seg_w = |third: &str| ["Reserveren", "Vrije plaatsen", third].iter().map(|l| tw(l, sb(13.5)) + 28.0).sum::<f32>() + 6.0 + n_dots * 12.0;
-        let (gap, gap_r) = (12.0, 4.0);
-        // vaste delen
-        let left = |third: &str| 26.0 + if tabs { gap + 8.0 + seg_w(third) } else { 0.0 };
-        let upd_w = if self.update.is_some() { btn_w("Bijwerken") + gap_r } else { 0.0 };
-        let right = |help_icon: bool, out_icon: bool| {
-            let mut w = 32.0 * 2.0 + gap_r * 3.0 + upd_w + if help_icon { 32.0 } else { btn_w("Hoe werkt het?") };
-            if tabs { w += 24.0 + gap_r * 2.0 + 14.0 + if out_icon { 32.0 } else { btn_w("Uitloggen") }; }
-            w
-        };
+        let gap_r = 4.0;
+        let left = |third: &str| 26.0 + if tabs { 20.0 + seg_w(third) } else { 0.0 };
+        let n_icons = 3.0 + if tabs { 1.0 } else { 0.0 } + if self.update.is_some() { 1.0 } else { 0.0 };
+        let right = n_icons * (32.0 + gap_r) + if tabs { 24.0 + 14.0 } else { 0.0 };
         let avail = inner.width() - 24.0;
-        let mut third = "Mijn reservaties";
-        let help_icon = left(third) + right(false, false) > avail;
-        let out_icon = help_icon && left(third) + right(true, false) > avail;
-        if out_icon && left(third) + right(true, true) > avail { third = "Reservaties"; }
-        let upd_full = self.update.as_ref().map(|u| format!("Bijwerken naar {}", u.version));
-        let mut room = avail - left(third) - right(help_icon, out_icon);
-        // wat er nog bij kan, in volgorde van belang
-        let app_w = tw("Blokmap Reserveren", sb(14.5)) + 10.0;
-        let show_app = room >= app_w;
-        if show_app { room -= app_w; }
-        let name_w = me.as_ref().map(|m| tw(&m.name, f(13.5)) + 8.0).unwrap_or(0.0);
-        let show_name = me.is_some() && room >= name_w;
-        if show_name { room -= name_w; }
-        let show_upd_full = upd_full.as_ref().is_some_and(|l| room >= btn_w(l) - btn_w("Bijwerken"));
+        let third = if left("Mijn reservaties") + right > avail { "Reservaties" } else { "Mijn reservaties" };
+        let show_app = avail - left(third) - right >= tw("Blokmap Reserveren", sb(14.5)) + 10.0;
 
         ui.scope_builder(UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)), |ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
@@ -552,35 +532,29 @@ impl App {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = gap_r;
-                if icon_button(ui, Icon::GitHub, "Broncode en nieuwe versies op GitHub").clicked() { win::open_url("https://github.com/Maxikozie/blokmap-snipe"); }
+                if icon_button(ui, Icon::GitHub, "GitHub").clicked() { win::open_url("https://github.com/Maxikozie/blokmap-snipe"); }
                 let dark = ctx.theme() == Theme::Dark;
                 if icon_button(ui, if dark { Icon::Sun } else { Icon::Moon }, if dark { "Licht thema" } else { "Donker thema" }).clicked() {
                     let next = if dark { Theme::Light } else { Theme::Dark };
                     ctx.set_theme(next);
                     set_setting("theme", serde_json::json!(if dark { "light" } else { "dark" }));
                 }
-                let help = if help_icon { icon_button(ui, Icon::Info, "Hoe werkt het?") } else { button(ui, "Hoe werkt het?", Btn::Ghost, false, true) };
-                if help.clicked() { self.faq_open = true; }
+                if icon_button(ui, Icon::Help, "Hoe werkt het?").clicked() { self.faq_open = true; }
                 if let Some(u) = self.update.clone() {
-                    let busy = self.install_job.is_some();
-                    let label = if busy { "Bijwerken…".to_string() } else if show_upd_full { format!("Bijwerken naar {}", u.version) } else { "Bijwerken".to_string() };
-                    let tip = format!("Versie {} downloaden van GitHub, controleren en op dezelfde plaats starten. Je login, instellingen en planning blijven.", u.version);
-                    if button(ui, &label, Btn::Ghost, false, !busy).on_hover_text(tip).clicked() {
-                        if engine::running() { self.toast("Er loopt een reservatie. Werk bij als ze klaar is."); }
+                    if self.install_job.is_some() { spinner(ui, 18.0); }
+                    else if icon_btn(ui, Icon::Download, &format!("Bijwerken naar {}", u.version), Btn::Plain, true).clicked() {
+                        if engine::running() { self.toast("Er loopt een reservatie."); }
                         else { self.install_job = Some(Job::spawn(ui.ctx(), move || update::install(&u))); }
                     }
                 }
                 if let Some(me) = &me {
-                    ui.add_space(10.0);
-                    let out = if out_icon { icon_button(ui, Icon::Logout, "Uitloggen") } else { button(ui, "Uitloggen", Btn::Ghost, false, true) };
-                    if out.clicked() {
+                    if icon_button(ui, Icon::Logout, "Uitloggen").clicked() {
                         if engine::running() { self.toast("Er loopt een reservatie."); }
                         else if self.plan.scheduled() { self.confirm_logout = true; }
                         else { self.do_logout(ui.ctx()); }
                     }
-                    if show_name { text(ui, &me.name, f(13.5), p.text); }
-                    ui.add_space(4.0);
-                    avatar(ui, &me.name, 24.0).on_hover_text(format!("Ingelogd als {}", me.name));
+                    ui.add_space(6.0);
+                    avatar(ui, &me.name, 24.0).on_hover_text(&me.name);
                 }
             });
         });
@@ -599,7 +573,7 @@ impl App {
         if self.plan_big { if self.view == View::Plan { self.plan_modal(ctx); } else { self.plan_big = false; } }
         if self.confirm_close {
             let mut choice = 0;
-            confirm(ctx, "close", "Er loopt een reservatie", "Sluit je de app nu, dan wordt er **niets gereserveerd**. Je mag het venster wel minimaliseren: de app werkt dan gewoon verder.", "Minimaliseren", "Toch sluiten", &mut choice);
+            confirm(ctx, "close", "Er loopt een reservatie", "Sluiten = **niets gereserveerd**.", "Minimaliseren", "Toch sluiten", &mut choice);
             match choice {
                 1 => { self.confirm_close = false; ctx.send_viewport_cmd(ViewportCommand::Minimized(true)); }
                 2 => { self.confirm_close = false; engine::cancel(); log("venster gesloten terwijl er een reservatie liep — gestopt"); std::thread::spawn(|| { sleep_ms(600); crate::quit_by_user(); }); }
@@ -609,7 +583,7 @@ impl App {
         }
         if self.confirm_close_watch {
             let mut choice = 0;
-            confirm(ctx, "close-watch", "Er wordt nog gekeken naar vrije plaatsen", "Sluit je de app, dan **stopt het kijken** en krijg je geen melding als er een plaats vrijkomt. Minimaliseren mag wel: de app kijkt dan gewoon verder.", "Minimaliseren", "Toch sluiten", &mut choice);
+            confirm(ctx, "close-watch", "De app kijkt nog naar vrije plaatsen", "Sluiten = **geen meldingen** meer.", "Minimaliseren", "Toch sluiten", &mut choice);
             match choice {
                 1 => { self.confirm_close_watch = false; ctx.send_viewport_cmd(ViewportCommand::Minimized(true)); }
                 2 => { self.confirm_close_watch = false; self.allow_close = true; log("venster gesloten terwijl er naar vrije plaatsen gekeken werd"); ctx.send_viewport_cmd(ViewportCommand::Close); }
@@ -619,7 +593,7 @@ impl App {
         }
         if self.confirm_logout {
             let mut choice = 0;
-            confirm(ctx, "logout", "Uitloggen?", "Je hebt een reservatie gepland. Als je uitlogt, kan de app die **niet** maken tot je opnieuw inlogt.", "Ingelogd blijven", "Toch uitloggen", &mut choice);
+            confirm(ctx, "logout", "Uitloggen?", "Je geplande reservatie gebeurt dan **niet**.", "Ingelogd blijven", "Uitloggen", &mut choice);
             match choice {
                 1 | 3 => self.confirm_logout = false,
                 2 => { self.confirm_logout = false; self.do_logout(ctx); }
@@ -628,7 +602,7 @@ impl App {
         }
         if self.confirm_cancel {
             let mut choice = 0;
-            confirm(ctx, "cancel", "Planning annuleren?", "Er wordt dan **niets gereserveerd**. Je kan daarna opnieuw plannen.", "Planning houden", "Annuleren", &mut choice);
+            confirm(ctx, "cancel", "Planning annuleren?", "Er wordt **niets** gereserveerd.", "Houden", "Annuleren", &mut choice);
             match choice {
                 1 | 3 => self.confirm_cancel = false,
                 2 => {
@@ -711,8 +685,8 @@ fn confirm(ctx: &Context, id: &str, title: &str, body: &str, safe: &str, danger:
 /// Eén keuze in `confirm_pick`: tekst, korte toevoeging rechts, aangevinkt.
 struct Pick { label: String, detail: String, on: bool }
 /// Vraagvenster zoals `confirm`, met een vinkvakje per keuze. `note` (mag leeg) staat gedempt onder de keuzes.
-/// De ingrijpende knop werkt pas als er iets aangevinkt is; bij meer dan één keuze staat er "Alle blokken" (of
-/// "Geen blokken"). `choice`: 1 = veilig, 2 = ingrijpend, 3 = weggeklikt.
+/// De ingrijpende knop werkt pas als er iets aangevinkt is; bij meer dan één keuze staat er "Alles" (of "Niets").
+/// `choice`: 1 = veilig, 2 = ingrijpend, 3 = weggeklikt.
 #[allow(clippy::too_many_arguments)]
 fn confirm_pick(ctx: &Context, id: &str, title: &str, body: &str, picks: &mut [Pick], note: &str, safe: &str, danger: &str, choice: &mut i32) {
     let p = pal(ctx);
@@ -734,7 +708,7 @@ fn confirm_pick(ctx: &Context, id: &str, title: &str, body: &str, picks: &mut [P
             // Alles in één keer aan- of uitvinken.
             if picks.len() > 1 {
                 let all = picks.iter().all(|k| k.on);
-                if button(ui, if all { "Geen blokken" } else { "Alle blokken" }, Btn::Plain, false, true).clicked() {
+                if button(ui, if all { "Niets" } else { "Alles" }, Btn::Plain, false, true).clicked() {
                     for k in picks.iter_mut() { k.on = !all; }
                 }
             }

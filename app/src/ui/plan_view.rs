@@ -111,9 +111,7 @@ impl App {
 
     // ───────────────────────── stap 1: waar en wanneer ─────────────────────────
     fn step_where(&mut self, ui: &mut Ui) {
-        let p = pal(ui.ctx());
         ui.spacing_mut().item_spacing.y = 16.0;
-        text(ui, "Wat wil je reserveren?", bold(24.0), p.text);
         if let Some(last) = self.last_shown() { self.last_banner(ui, &last); }
         card(ui, 20, |ui| self.sec_days(ui));
         if self.cur_day.is_some() { card(ui, 20, |ui| self.sec_slots(ui)); }
@@ -125,14 +123,14 @@ impl App {
             ui.spacing_mut().item_spacing.y = 8.0;
             let ok = last.results.iter().filter(|r| matches!(r.state.as_deref(), Some("Created" | "Present"))).count();
             ui.horizontal(|ui| {
-                text(ui, "Je laatste reservatie", bold(15.0), p.text);
+                text(ui, "Vorige reservatie", bold(15.0), p.text);
                 ui.add_space(4.0);
-                if !last.results.is_empty() { badge(ui, &format!("{ok}/{} gelukt", last.results.len()), Some(if ok == last.results.len() { Kind::Ok } else if ok > 0 { Kind::Warn } else { Kind::Bad })); }
+                if !last.results.is_empty() { badge(ui, &format!("{ok}/{}", last.results.len()), Some(if ok == last.results.len() { Kind::Ok } else if ok > 0 { Kind::Warn } else { Kind::Bad })); }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if button(ui, "Verbergen", Btn::Ghost, false, true).clicked() { self.last_dismissed = true; }
+                    if icon_button(ui, Icon::Cross, "Verbergen").clicked() { self.last_dismissed = true; }
                 });
             });
-            para(ui, &format!("{} · {} · afgewerkt {}", last.cfg.loc_name, cfg_days_text(&last.cfg), fmt_when_short(last.at)), 13.0, p.muted);
+            text(ui, &format!("{} · {}", last.cfg.loc_name, cfg_days_text(&last.cfg)), f(13.0), p.muted);
             if let Some(e) = &last.error { note(ui, Kind::Bad, e); }
             if !last.results.is_empty() { results_list(ui, &last.results, ("Niet gelukt", Some(Kind::Bad))); }
         });
@@ -140,10 +138,8 @@ impl App {
 
     fn sec_days(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
-        let p = pal(&ctx);
         ui.spacing_mut().item_spacing.y = 10.0;
-        sec_head(ui, "Locatie", "");
-        let cur = self.locations.iter().find(|l| l.id == self.loc).map(loc_label).unwrap_or_else(|| "Laden…".into());
+        let cur = self.locations.iter().find(|l| l.id == self.loc).map(loc_label).unwrap_or_else(|| "…".into());
         let mut pick = None;
         egui::ComboBox::from_id_salt("loc").selected_text(egui::RichText::new(cur).font(f(14.0))).icon(|ui, rect, _, open| icon(ui.painter(), egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(12.0)), if open { Icon::ChevUp } else { Icon::ChevDown }, pal(ui.ctx()).muted, 1.6)).width(ui.available_width().min(480.0)).height(340.0).show_ui(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
@@ -162,16 +158,14 @@ impl App {
         ui.add_space(8.0);
         hline(ui);
         ui.add_space(8.0);
-        let n = self.day_sel.len();
-        sec_head_tip(ui, "Dagen", &if n > 1 { format!("{n} dagen gekozen") } else { String::new() },
-            "Je ziet enkel dagen waarvan de reservatie **nog moet openen**. Meerdere dagen kiezen kan, als ze op **hetzelfde moment** openen. Een dag die op een ander moment opent, plan je apart.");
+        sec_head(ui, "Dagen", "");
         match self.days.clone() {
-            None => { ui.horizontal(|ui| { spinner(ui, 18.0); text(ui, "Dagen laden…", f(14.0), p.muted); }); }
+            None => { spinner(ui, 18.0); }
             Some(Err(e)) => {
                 note(ui, Kind::Bad, &e);
-                if button(ui, "Opnieuw proberen", Btn::Plain, false, true).clicked() { self.load_days(&ctx); }
+                if icon_btn(ui, Icon::Refresh, "Opnieuw proberen", Btn::Plain, true).clicked() { self.load_days(&ctx); }
             }
-            Some(Ok(days)) if days.is_empty() => note(ui, Kind::Info, "Geen dagen waarvan de reservatie nog moet openen. Kies een andere locatie of probeer later opnieuw."),
+            Some(Ok(days)) if days.is_empty() => note(ui, Kind::Info, "Geen dagen om te plannen."),
             Some(Ok(days)) => self.day_grid(ui, &days),
         }
     }
@@ -198,7 +192,7 @@ impl App {
                     pt.text(r.min + vec2(12.0, 28.0), Align2::LEFT_TOP, dt, bold(18.0), p.text.gamma_multiply(op));
                     pt.text(r.min + vec2(12.0, 59.0), Align2::LEFT_TOP, format!("opent {}", fmt_when_short(d.rf_ms())), f(11.5), p.muted.gamma_multiply(op));
                     checkbox_at(ui, pos2(r.right() - 20.0, r.top() + 20.0), sel, resp.id);
-                    let resp = if other && !sel { resp.on_hover_text("Opent op een ander moment dan je gekozen dag. Aanklikken vervangt je keuze.") } else { resp };
+                    let resp = if other && !sel { resp.on_hover_text("Opent op een ander moment") } else { resp };
                     if resp.clicked() { clicked = Some(d); }
                 }
             });
@@ -209,7 +203,7 @@ impl App {
             } else {
                 if first_rf.map(|r| r != d.rf_ms()).unwrap_or(false) {
                     self.day_sel.clear();
-                    self.toast("Deze dag opent op een ander moment. Die plan je apart, dus je vorige keuze is vervangen.");
+                    self.toast("Andere opening: keuze vervangen");
                 }
                 self.day_sel.insert(d.day.clone());
             }
@@ -222,15 +216,11 @@ impl App {
         let Some(Ok(days)) = self.days.clone() else { return };
         let Some(d) = days.iter().find(|d| Some(&d.day) == self.cur_day.as_ref()) else { return };
         let sel_days: Vec<&UpcomingDay> = days.iter().filter(|x| self.day_sel.contains(&x.day)).collect();
-        let multi = sel_days.len() > 1;
         ui.spacing_mut().item_spacing.y = 10.0;
-        sec_head_tip(ui, "Blokken", &format!("{} van {} gekozen", self.slots.len(), d.slots.len()),
-            "Elk blok is een **aparte reservatie**. Kies alleen de blokken waarop je echt komt. Kies je meerdere dagen, dan geldt je keuze voor elke gekozen dag.");
-        let lead = if multi { format!("Voor elke gekozen dag: {}", join_nl(&sel_days.iter().map(|x| fmt_day_short(&x.day)).collect::<Vec<_>>())) } else { format!("Voor {}", fmt_day_long(&d.day)) };
-        text(ui, &lead, f(13.0), p.muted);
+        sec_head(ui, "Blokken", "");
         // Blokken van de eerste dag die op een andere gekozen dag niet bestaan (andere openingsuren).
         let lacks: Vec<String> = sel_days.iter().filter(|x| x.day != d.day && d.slots.iter().any(|s| !x.slots.iter().any(|y| y.label() == s.label()))).map(|x| fmt_day_short(&x.day)).collect();
-        if !lacks.is_empty() { note(ui, Kind::Info, &format!("Op {} zijn de openingsuren anders. Blokken die daar niet bestaan, vallen voor die dag weg.", join_nl(&lacks))); }
+        if !lacks.is_empty() { note(ui, Kind::Info, &format!("Andere openingsuren op {}.", join_nl(&lacks))); }
         let mut quick: Option<&str> = None;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
@@ -240,7 +230,7 @@ impl App {
             if chip(ui, "Voormiddag", !all && is(&|h| h < 12)).clicked() { quick = Some("am"); }
             if chip(ui, "Namiddag", !all && is(&|h| (12..17).contains(&h))).clicked() { quick = Some("pm"); }
             if chip(ui, "Avond", !all && is(&|h| h >= 17)).clicked() { quick = Some("ev"); }
-            if !self.slots.is_empty() && link(ui, "Wissen", 13.0).clicked() { quick = Some("none"); }
+            if !self.slots.is_empty() && icon_button(ui, Icon::Cross, "Wissen").clicked() { quick = Some("none"); }
         });
         if let Some(q) = quick {
             self.slots = d.slots.iter().filter(|s| { let h = hour(s); match q { "all" => true, "am" => h < 12, "pm" => (12..17).contains(&h), "ev" => h >= 17, _ => false } }).map(|s| s.id).collect();
@@ -260,33 +250,22 @@ impl App {
                 }
             });
         }
-        ui.add_space(2.0);
-        note(ui, Kind::Warn, "Kom je niet opdagen in een zone met check-in, dan zet Blokmap je op **afwezig**. Kan je toch niet? Annuleer op tijd bij **Mijn reservaties**.");
     }
 
     // ───────────────────────── stap 2: extra's ─────────────────────────
     fn step_extra(&mut self, ui: &mut Ui) {
-        let p = pal(ui.ctx());
         ui.spacing_mut().item_spacing.y = 16.0;
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 4.0;
-            text(ui, "Extra's", bold(24.0), p.text);
-            text(ui, "Allebei optioneel. Niets nodig? Sla deze stap over.", f(14.0), p.muted);
-        });
         if !self.friends.is_empty() { card(ui, 20, |ui| self.sec_friends(ui)); }
         let zones = self.zone_options();
         if zones.len() > 1 { card(ui, 20, |ui| self.sec_zones(ui, &zones)); }
-        if self.extra_loading() {
-            ui.horizontal(|ui| { spinner(ui, 16.0); text(ui, if self.friends.is_empty() && zones.len() < 2 { "Vrienden en zones laden…" } else { "Nog even laden…" }, f(13.5), p.muted); });
-        }
+        if self.extra_loading() { spinner(ui, 16.0); }
     }
 
     fn sec_friends(&mut self, ui: &mut Ui) {
         let p = pal(ui.ctx());
         ui.spacing_mut().item_spacing.y = 10.0;
         let n = self.friend_sel.len();
-        sec_head_tip(ui, "Samen met vrienden", &if n > 0 { format!("{n} van {MAX_FRIENDS} gekozen") } else { format!("hoogstens {MAX_FRIENDS}") },
-            "Je reserveert dan ook voor hen, naast elkaar als het kan. Zij hoeven zelf niet te reserveren en gebruiken deze app dus **niet** ook voor dezelfde blokken. Inchecken doet wel ieder voor zich.");
+        sec_head(ui, "Vrienden", &format!("{n}/{MAX_FRIENDS}"));
         let gap = 8.0;
         let (cols, w) = grid_cols(ui.available_width(), 190.0, gap);
         let friends = self.friends.clone();
@@ -307,7 +286,7 @@ impl App {
                     checkbox_at(ui, pos2(r.right() - 20.0, r.center().y), sel, resp.id);
                     if resp.clicked() {
                         if sel { self.friend_sel.remove(&fr.id); }
-                        else if full { self.toast(format!("Je kan hoogstens {MAX_FRIENDS} vrienden meenemen, net zoals op Blokmap. Klik er een weg om een andere te kiezen.")); }
+                        else if full { self.toast(format!("Max. {MAX_FRIENDS} vrienden")); }
                         else { self.friend_sel.insert(fr.id.clone()); }
                     }
                 }
@@ -320,17 +299,13 @@ impl App {
         ui.spacing_mut().item_spacing.y = 10.0;
         let sel: Vec<i64> = self.zone_choice().iter().map(|z| z.id).collect();
         let n = sel.len();
-        sec_head_tip(ui, "Voorkeur voor een zone", &if n > 0 { format!("{n} van {MAX_ZONE_PREFS} gekozen") } else { format!("hoogstens {MAX_ZONE_PREFS}") },
-            &format!("Klik tot {MAX_ZONE_PREFS} zones aan **in volgorde van voorkeur**, op het plan of in de lijst. Blokmap zoekt eerst een plaats in je eerste keuze, dan in de volgende. Zijn ze allemaal vol, dan krijg je een plaats in een andere zone. Kies je niets, dan is elke zone goed. Grijze vlakken kan je op je gekozen dag niet kiezen."));
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 10.0;
-            if n > 0 {
-                let order: Vec<String> = sel.iter().filter_map(|id| zones.iter().find(|z| z.id == *id)).map(|z| z.name.clone()).collect();
-                para(ui, &format!("Jouw volgorde: **{}**", order.join(" → ")), 13.0, p.muted);
-                if link(ui, "Wissen", 13.0).clicked() { self.zone_sel.clear(); }
-            } else {
-                text(ui, "Klik zones aan in volgorde van voorkeur.", f(13.0), p.muted);
-            }
+            ui.spacing_mut().interact_size.y = 0.0;
+            text(ui, "Zones", bold(15.0), p.text).on_hover_text("In volgorde van voorkeur");
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if n > 0 && icon_button(ui, Icon::Cross, "Wissen").clicked() { self.zone_sel.clear(); }
+                text(ui, &format!("{n}/{MAX_ZONE_PREFS}"), f(12.5), p.muted);
+            });
         });
         let mut clicked: Option<i64> = None;
         let all = self.zones.clone();
@@ -342,7 +317,7 @@ impl App {
             ui.horizontal(|ui| {
                 floorplan::floor_tabs(ui, &self.floors, &shown, &mut self.floor_tab);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if button(ui, "Groter tonen", Btn::Plain, false, true).clicked() { self.plan_big = true; }
+                    if icon_btn(ui, Icon::Expand, "Groter", Btn::Plain, true).clicked() { self.plan_big = true; }
                 });
             });
             if let Some(&i) = shown.iter().find(|&&i| Some(self.floors[i].plan.id) == self.floor_tab) {
@@ -350,7 +325,7 @@ impl App {
                 if let Some(id) = floorplan::show(ui, &mut self.floors[i], zones, &all, &sel, max) { clicked = Some(id); }
             }
         } else if self.floors_job.is_some() {
-            ui.horizontal(|ui| { spinner(ui, 16.0); text(ui, "Grondplan laden…", f(13.0), p.muted); });
+            spinner(ui, 16.0);
         }
         let full = n >= MAX_ZONE_PREFS;
         let gap = 8.0;
@@ -385,7 +360,7 @@ impl App {
         if sel.contains(&id) {
             self.zone_sel.retain(|x| *x != id);
         } else if sel.len() >= MAX_ZONE_PREFS {
-            self.toast(format!("Je koos al {MAX_ZONE_PREFS} zones, het maximum. Klik er een weg om een andere te kiezen."));
+            self.toast(format!("Max. {MAX_ZONE_PREFS} zones"));
         } else {
             // Wat niet (meer) te kiezen valt, telt niet mee in de volgorde.
             self.zone_sel = sel;
@@ -418,18 +393,16 @@ impl App {
                 ui.horizontal(|ui| {
                     text(ui, "Grondplan", bold(18.0), p.text);
                     ui.add_space(8.0);
-                    text(ui, &format!("{} van {MAX_ZONE_PREFS} gekozen", sel.len()), f(13.0), p.muted);
+                    text(ui, &format!("{}/{MAX_ZONE_PREFS}", sel.len()), f(13.0), p.muted);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if button(ui, "Sluiten", Btn::Plain, false, true).clicked() { close = true; }
+                        if icon_button(ui, Icon::Cross, "Sluiten").clicked() { close = true; }
                     });
                 });
-                if loading { ui.horizontal(|ui| { spinner(ui, 16.0); text(ui, "Grondplan laden…", f(13.0), p.muted); }); }
+                if loading { spinner(ui, 16.0); }
                 floorplan::floor_tabs(ui, &self.floors, &shown, &mut self.floor_tab);
                 if let Some(&i) = shown.iter().find(|&&i| Some(self.floors[i].plan.id) == self.floor_tab) {
                     clicked = floorplan::show(ui, &mut self.floors[i], &zones, &all, &sel, vec2(w, h));
                 }
-                let order: Vec<String> = sel.iter().filter_map(|id| all.iter().find(|z| z.id == *id)).map(|z| z.name.clone()).collect();
-                para(ui, &if order.is_empty() { "Klik de zones aan in volgorde van voorkeur.".to_string() } else { format!("Jouw volgorde: **{}**", order.join(" → ")) }, 13.0, p.muted);
             });
         if close || r.should_close() { self.plan_big = false; }
         if let Some(id) = clicked { self.click_zone(id); }
@@ -441,22 +414,20 @@ impl App {
         let p = pal(&ctx);
         let Some(c) = self.choice() else { return };
         ui.spacing_mut().item_spacing.y = 16.0;
-        text(ui, "Klaar om te plannen", bold(24.0), p.text);
 
         // ── samenvatting ──
         card(ui, 20, |ui| {
             ui.spacing_mut().item_spacing.y = 12.0;
             let multi = c.days.len() > 1;
             let loc = self.locations.iter().find(|l| l.id == self.loc).map(|l| l.name.clone()).unwrap_or_else(|| format!("Locatie {}", self.loc));
-            kv_row(ui, "Locatie", &loc, "");
-            let days = if multi { c.days.iter().map(|(d, n)| if c.uneven { format!("{} ({n} blokken)", fmt_day_long(d)) } else { fmt_day_long(d) }).collect::<Vec<_>>().join("\n") } else { fmt_day_long(&c.days[0].0) };
-            kv_row(ui, if multi { "Dagen" } else { "Dag" }, &days, "");
-            let extra = if multi { format!("{}samen {} reservaties", if c.uneven { "" } else { "elke dag · " }, c.total) } else { plural(c.total, "reservatie", "reservaties") };
-            kv_row(ui, "Blokken", &c.labels.join("  ·  "), &extra);
+            kv_row(ui, "Locatie", &loc);
+            let days = if multi { c.days.iter().map(|(d, n)| if c.uneven { format!("{} ({n})", fmt_day_long(d)) } else { fmt_day_long(d) }).collect::<Vec<_>>().join("\n") } else { fmt_day_long(&c.days[0].0) };
+            kv_row(ui, if multi { "Dagen" } else { "Dag" }, &days);
+            kv_row(ui, "Blokken", &c.labels.join("  ·  "));
             let fr: Vec<String> = self.friends.iter().filter(|f| self.friend_sel.contains(&f.id)).map(|f| f.name.clone()).collect();
-            if !fr.is_empty() { kv_row(ui, "Met", &fr.join(", "), ""); }
+            if !fr.is_empty() { kv_row(ui, "Met", &fr.join(", ")); }
             let zc = self.zone_choice();
-            if !zc.is_empty() { kv_row(ui, if zc.len() == 1 { "Voorkeurzone" } else { "Voorkeurzones" }, &zc.iter().enumerate().map(|(i, z)| format!("{}. {}", i + 1, z.name)).collect::<Vec<_>>().join("  ·  "), "als er plaats is"); }
+            if !zc.is_empty() { kv_row(ui, "Zones", &zc.iter().map(|z| z.name.clone()).collect::<Vec<_>>().join(" → ")); }
             hline(ui);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
@@ -468,32 +439,17 @@ impl App {
         });
 
         // ── hoe starten ──
-        card(ui, 20, |ui| {
-            ui.spacing_mut().item_spacing.y = 10.0;
-            sec_head_tip(ui, "Hoe moet de app starten?", "",
-                "**Automatisch**: een Windows-taak start de app 10 minuten vóór de opening; lukt dat niet, dan probeert Windows het nog een paar keer. **In dit venster wachten**: je ziet een aftelklok en laat het venster open (minimaliseren mag). In beide gevallen houdt de app je pc wakker.");
-            let a = format!("Start zichzelf om {}. Je mag dit venster sluiten.", fmt_hm(c.rf - 10 * 60_000));
-            let b = "Je ziet een aftelklok. Laat dit venster open.";
-            if let Some(m) = mode_tiles(ui, self.mode, &a, b) { self.mode = m; }
-            text(ui, "In beide gevallen: laat je pc aan en aan de stroom.", f(12.5), p.muted);
-        });
+        if let Some(m) = mode_tiles(ui, self.mode, &format!("start om {}", fmt_hm(c.rf - 10 * 60_000)), "aftelklok") { self.mode = m; }
 
         // ── test ──
-        card(ui, 20, |ui| {
-            ui.spacing_mut().item_spacing.y = 10.0;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                text(ui, "Staat alles klaar?", bold(15.0), p.text);
-                info_tip(ui, "De app kijkt je login, je blokken, de klok en je pc na, en doet een proefaanvraag die Blokmap nog weigert omdat de reservatie niet open is. Er wordt niets gereserveerd.");
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let busy = self.draft_job.is_some();
-                    if busy { spinner(ui, 16.0); }
-                    let label = if busy { "Testen…" } else if self.draft_checks.is_some() { "Opnieuw testen" } else { "Test of alles klaar staat" };
-                    if button(ui, label, Btn::Plain, false, !busy && self.submit_job.is_none()).clicked() { self.start_draft_check(&ctx, &c); }
-                });
-            });
-            if let Some(checks) = &self.draft_checks { checklist(ui, checks); }
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            let busy = self.draft_job.is_some();
+            let tip = "Login, blokken, klok en pc nakijken, met een proefaanvraag. Er wordt niets gereserveerd.";
+            if button_ex(ui, if busy { "Testen…" } else { "Testen" }, Btn::Plain, false, !busy && self.submit_job.is_none(), None, Some(Icon::Check)).on_hover_text(tip).clicked() { self.start_draft_check(&ctx, &c); }
+            if busy { spinner(ui, 16.0); }
         });
+        if let Some(checks) = &self.draft_checks { checklist(ui, checks); }
         if let Some(e) = self.submit_err.clone() { note(ui, Kind::Bad, &e); }
     }
 
@@ -520,32 +476,32 @@ impl App {
         let busy = self.submit_job.is_some();
         // tekst links: wat je tot nu toe koos
         let summary = match (step, &choice) {
-            (0, None) => if self.cur_day.is_some() { "Kies minstens één blok".to_string() } else { "Kies een dag".to_string() },
+            (0, None) => if self.cur_day.is_some() { "Kies een blok".to_string() } else { "Kies een dag".to_string() },
             (0, Some(c)) => format!("{} · {}", plural(c.days.len(), "dag", "dagen"), plural(c.total, "blok", "blokken")),
             (1, _) => {
                 let (nf, nz) = (self.friend_sel.len(), self.zone_choice().len());
-                if nf + nz == 0 { "Niets gekozen".into() } else {
+                if nf + nz == 0 { String::new() } else {
                     let mut v = Vec::new();
                     if nf > 0 { v.push(plural(nf, "vriend", "vrienden")); }
                     if nz > 0 { v.push(plural(nz, "zone", "zones")); }
                     v.join(" · ")
                 }
             }
-            (_, Some(c)) => format!("Reserveert op {}", fmt_when_short(c.rf)),
+            (_, Some(c)) => fmt_when_short(c.rf),
             _ => String::new(),
         };
-        let (label, enabled) = match step {
-            0 => ("Verder", choice.is_some()),
-            1 => (if self.friend_sel.is_empty() && self.zone_choice().is_empty() { "Overslaan" } else { "Verder" }, choice.is_some()),
-            _ => (if busy { "Bezig…" } else if self.submit_err.is_some() { "Opnieuw proberen" } else if self.mode == Mode::Auto { "Reservatie plannen" } else { "Start met wachten" }, choice.is_some() && !busy),
+        let (label, lead, enabled) = match step {
+            0 => ("Verder", Icon::Next, choice.is_some()),
+            1 => (if self.friend_sel.is_empty() && self.zone_choice().is_empty() { "Overslaan" } else { "Verder" }, Icon::Next, choice.is_some()),
+            _ => (if busy { "Bezig…" } else if self.submit_err.is_some() { "Opnieuw" } else if self.mode == Mode::Auto { "Plannen" } else { "Start" }, if self.mode == Mode::Auto { Icon::Clock } else { Icon::Play }, choice.is_some() && !busy),
         };
         let (mut next, mut back) = (false, false);
         ui.scope_builder(UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)), |ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
-            if step > 0 && button_ex(ui, "Terug", Btn::Ghost, false, !busy, None, Some(Icon::Back)).clicked() { back = true; }
+            if step > 0 && icon_btn(ui, Icon::Back, "Terug", Btn::Ghost, !busy).clicked() { back = true; }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 14.0;
-                if button_ex(ui, label, Btn::Primary, true, enabled, Some(150.0), None).clicked() { next = true; }
+                if button_ex(ui, label, Btn::Primary, true, enabled, Some(130.0), Some(lead)).clicked() { next = true; }
                 if busy { spinner(ui, 18.0); }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     ui.add(egui::Label::new(egui::RichText::new(summary).font(f(13.5)).color(p.muted)).truncate());
@@ -586,51 +542,40 @@ impl App {
 
 /// Breedte van de kolom met de namen in de samenvatting.
 const KV_W: f32 = 132.0;
-/// Regel in de samenvatting: naam links, waarde rechts (eventueel met een kleine toevoeging eronder).
-fn kv_row(ui: &mut Ui, label: &str, value: &str, extra: &str) {
+/// Regel in de samenvatting: naam links, waarde rechts.
+fn kv_row(ui: &mut Ui, label: &str, value: &str) {
     let p = pal(ui.ctx());
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         let (lab, _) = ui.allocate_exact_size(vec2(KV_W, 21.0), egui::Sense::hover());
         ui.painter().text(lab.left_center(), Align2::LEFT_CENTER, label, f(13.0), p.muted);
-        ui.vertical(|ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = 2.0;
-            para(ui, value, 14.0, p.text);
-            if !extra.is_empty() { text(ui, extra, f(12.5), p.muted); }
-        });
+        ui.vertical(|ui| { ui.set_width(ui.available_width()); para(ui, value, 14.0, p.text); });
     });
 }
 
-/// De twee keuzetegels "Automatisch" en "In dit venster wachten", naast elkaar als het past.
+/// De twee keuzetegels "Automatisch" en "In dit venster", naast elkaar als het past: pictogram, naam en één woordje.
 fn mode_tiles(ui: &mut Ui, mode: Mode, auto_desc: &str, wait_desc: &str) -> Option<Mode> {
     let p = pal(ui.ctx());
     let avail = ui.available_width();
     let side = avail >= 520.0;
     let w = if side { (avail - 10.0) / 2.0 } else { avail };
-    let ga = ui.painter().layout(auto_desc.to_owned(), f(12.5), p.muted, w - 52.0);
-    let gw = ui.painter().layout(wait_desc.to_owned(), f(12.5), p.muted, w - 52.0);
-    let h = if side { ga.size().y.max(gw.size().y) + 50.0 } else { 0.0 };
     let mut pick = None;
-    let mut one = |ui: &mut Ui, sel: bool, title: &str, tag: Option<&str>, g: std::sync::Arc<egui::Galley>, m: Mode| {
-        let (r, resp) = tile(ui, vec2(w, if side { h } else { g.size().y + 50.0 }), sel, false);
-        let c = pos2(r.left() + 20.0, r.top() + 22.0);
+    let mut one = |ui: &mut Ui, sel: bool, ic: Icon, title: &str, desc: &str, tip: &str, m: Mode| {
+        let (r, resp) = tile(ui, vec2(w, 60.0), sel, false);
+        let c = pos2(r.left() + 20.0, r.center().y);
         ui.painter().circle_stroke(c, 7.5, Stroke::new(1.0, if sel { p.accent } else { p.line2 }));
         if sel { ui.painter().circle_filled(c, 4.0, p.accent); }
-        let t = ui.painter().text(pos2(r.left() + 38.0, r.top() + 22.0), Align2::LEFT_CENTER, title, sb(14.0), p.text);
-        if let Some(tag) = tag { tag_at(ui.painter(), pos2(t.right() + 8.0, r.top() + 22.0), tag, &p); }
-        ui.painter().galley(pos2(r.left() + 38.0, r.top() + 38.0), g, p.muted);
-        if resp.clicked() { pick = Some(m); }
+        icon(ui.painter(), Rect::from_center_size(pos2(r.left() + 50.0, r.center().y), Vec2::splat(20.0)), ic, if sel { p.text } else { p.muted }, 1.6);
+        ui.painter().text(pos2(r.left() + 72.0, r.center().y - 9.0), Align2::LEFT_CENTER, title, sb(14.0), p.text);
+        ui.painter().text(pos2(r.left() + 72.0, r.center().y + 10.0), Align2::LEFT_CENTER, desc, f(12.5), p.muted);
+        if resp.on_hover_text(tip).clicked() { pick = Some(m); }
     };
-    if side {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 10.0;
-            one(ui, mode == Mode::Auto, "Automatisch", Some("aanbevolen"), ga, Mode::Auto);
-            one(ui, mode == Mode::Wait, "In dit venster wachten", None, gw, Mode::Wait);
-        });
-    } else {
-        one(ui, mode == Mode::Auto, "Automatisch", Some("aanbevolen"), ga, Mode::Auto);
-        one(ui, mode == Mode::Wait, "In dit venster wachten", None, gw, Mode::Wait);
-    }
+    let auto_tip = "Een Windows-taak start de app 10 minuten vooraf. Venster mag dicht; pc aan en aan de stroom.";
+    let wait_tip = "Laat dit venster open (minimaliseren mag); pc aan en aan de stroom.";
+    let mut both = |ui: &mut Ui| {
+        one(ui, mode == Mode::Auto, Icon::Clock, "Automatisch", auto_desc, auto_tip, Mode::Auto);
+        one(ui, mode == Mode::Wait, Icon::Monitor, "In dit venster", wait_desc, wait_tip, Mode::Wait);
+    };
+    if side { ui.horizontal(|ui| { ui.spacing_mut().item_spacing.x = 10.0; both(ui); }); } else { both(ui); }
     pick
 }

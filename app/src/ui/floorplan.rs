@@ -133,9 +133,9 @@ pub fn show(ui: &mut Ui, floor: &mut Floor, choosable: &[Zone], all: &[Zone], se
                 ui.spacing_mut().item_spacing.y = 2.0;
                 text(ui, &name, sb(13.5), p.text);
                 let sub = match (ok, rank) {
-                    (false, _) => "Niet te kiezen op je gekozen dag".to_string(),
-                    (true, Some(r)) => format!("Je {}e keuze · klik om weg te halen", r + 1),
-                    (true, None) => format!("{} · klik om te kiezen", if seats == 1 { "1 plaats".to_string() } else { format!("{seats} plaatsen") }),
+                    (false, _) => "Niet beschikbaar".to_string(),
+                    (true, Some(r)) => format!("{}e keuze", r + 1),
+                    (true, None) => if seats == 1 { "1 plaats".to_string() } else { format!("{seats} plaatsen") },
                 };
                 text(ui, &sub, f(12.5), p.muted);
             });

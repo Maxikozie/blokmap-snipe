@@ -1,5 +1,5 @@
 // Test het echte venster van begin tot eind tegen de nagebootste Blokmap:
-// inloggen in de app (ingebouwd venster) → 2 dagen kiezen → "In dit venster wachten" → reservatie afgewerkt.
+// inloggen in de app (ingebouwd venster) → 2 dagen kiezen → "In dit venster" → reservatie afgewerkt.
 // Daarnaast: een tweede start van de exe moet zelf stoppen en het open venster tonen.
 // Tot slot: het tabblad "Mijn reservaties" gaat open (zoals na een klik op een melding) en toont de echte reeksen.
 // Gebruik: node test/ui-test.cjs [map-voor-schermafdrukken]   of   APP_EXE="...exe" node test/ui-test.cjs
@@ -34,7 +34,7 @@ const exited = (p, ms) => new Promise((res) => { if (p.exitCode !== null) return
   for (let i = 0; i < 100; i++) { st = await call('/api/state'); if (st.engine.running) break; await sleep(300); }
   if (!st.engine.running) return done(1, '❌ het venster heeft de reservatie niet gestart');
   if (st.engine.cfg.days.length !== 2) return done(1, '❌ verkeerde dagen: ' + JSON.stringify(st.engine.cfg));
-  console.log(`✔ het venster koos ${st.engine.cfg.days.join(' + ')} en startte "In dit venster wachten"`);
+  console.log(`✔ het venster koos ${st.engine.cfg.days.join(' + ')} en startte "In dit venster"`);
   await sleep(1500); shot('1-wachten.png');
   // tweede start van de exe: moet zelf stoppen (en het open venster tonen)
   const B = spawn(EXE, [], { env, stdio: 'ignore' });

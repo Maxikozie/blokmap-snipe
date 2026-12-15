@@ -138,7 +138,7 @@ pub struct WatchedSlot {
     /// Bij "booked": zone en plaats ("Tafel C · plaats 4"). Bij "failed": waarom.
     pub detail: String,
 }
-/// Iets dat de watcher deed of zag, voor de lijst "Wat gebeurde er?".
+/// Iets dat de watcher deed of zag, voor het logboek op het scherm.
 #[derive(Clone, Serialize, Debug, Default)]
 pub struct WatchEvent {
     pub at: i64,

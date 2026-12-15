@@ -41,9 +41,10 @@ If you use the app for real on the same PC, your real login, plan and scheduled 
 ## Conventions
 
 - **Dutch in the app.** All UI text is Dutch (Flemish, with the informal "je"). Code comments are Dutch too, short and to the point, like the existing ones. Documentation for contributors, like this file, is in English.
+- **Visual, not wordy.** A button is an icon with a tooltip, or one or two words. No explanation under buttons or headings and no repeated warnings; a longer explanation goes in a tooltip or in *Hoe werkt het?* (`ui/faq.rs`).
 - **Keep the existing code style.** Long lines and compact code. Do not reformat code you did not change (no rustfmt over whole files).
 - **Colours come from the palette.** Every colour comes from the `LIGHT` and `DARK` palettes in `ui/theme.rs` through `pal(ctx)`; never write a colour in a view. Colour only where it means something (ok, warn, bad, link); hairlines instead of shadows. Fonts are Geist through `f()`, `sb()`, `bold()` and `mono()`. Icons are drawn with the `icon()` painter; no icon fonts or image files.
-- **Reuse the building blocks** in `ui/theme.rs` (`card`, `note`, `button`, `chip`, `tile`, `sec_head`, `para`, `segmented`, `toggle`, `info_tip`, `icon_button`, ...) and in `ui/mod.rs` (`page`, the `confirm` dialog) instead of drawing new ones.
+- **Reuse the building blocks** in `ui/theme.rs` (`card`, `note`, `button`, `chip`, `tile`, `sec_head`, `para`, `segmented`, `toggle`, `icon_button`, `icon_btn`, ...) and in `ui/mod.rs` (`page`, the `confirm` dialog) instead of drawing new ones.
 - **Nothing blocking on the UI thread.** Network requests, PowerShell and anything else that can take time run in a `Job::spawn`. Read state that other threads keep (`engine::snapshot()`, `watch::snapshot()`, `guard::snapshot()`) instead of asking Blokmap from a frame.
 - **Both themes.** Check a changed screen in light and dark (`BLOKMAP_THEME=dark|light`, or `node test/shot.cjs ... --theme dark`) and at the minimum window width.
 - **New behaviour gets a test**, against the mock. Extend `test/mock.cjs` rather than skipping a case; keep the existing tests passing on it.

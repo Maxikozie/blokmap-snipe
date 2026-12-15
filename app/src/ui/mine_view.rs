@@ -74,7 +74,7 @@ fn place(b: &Resv) -> String {
 }
 /// "reservaties ophalen mislukt" → "Reservaties ophalen mislukt" (foutmeldingen uit `backend` als zin).
 fn upper_first(s: &str) -> String { let mut c = s.chars(); c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default() }
-/// De tweede regel van een reeks: zone(s), plaats(en) en met wie.
+/// De tweede regel van een reeks: locatie, zone(s), plaats(en) en met wie.
 fn detail(s: &Series) -> String {
     let mut zones: Vec<String> = Vec::new();
     let mut seats: Vec<String> = Vec::new();
@@ -82,13 +82,13 @@ fn detail(s: &Series) -> String {
         if !b.zone_name.is_empty() && !zones.contains(&b.zone_name) { zones.push(b.zone_name.clone()); }
         if let Some(x) = &b.seat { if !seats.contains(x) { seats.push(x.clone()); } }
     }
-    let mut v: Vec<String> = Vec::new();
+    let mut v: Vec<String> = vec![s.loc_name.clone()];
     if !zones.is_empty() { v.push(join_nl(&zones)); }
     match seats.len() { 0 => {} 1 => v.push(format!("plaats {}", seats[0])), _ => v.push(format!("plaatsen {}", join_nl(&seats))) }
     if !s.buddies.is_empty() { v.push(format!("met {}", join_nl(&s.buddies))); }
     v.join(" · ")
 }
-/// De toestand van een reeks in één woord (zoals bij "Per blok").
+/// De toestand van een reeks in één woord (zoals in de lijst per blok).
 fn series_state(s: &Series) -> (&'static str, Option<Kind>) {
     let st = match s.kind {
         checkin::Kind::Placed => if s.blocks.iter().any(|b| b.state == "Present") { "Present" } else { "Created" },
@@ -132,15 +132,15 @@ impl App {
             self.mine_head(ui, data.as_ref());
             if let Some(e) = self.mine.cancel_err.clone() { note(ui, Kind::Bad, &e); }
             if let Some((e, expired)) = self.mine.err.clone() {
-                note(ui, if expired { Kind::Warn } else { Kind::Bad }, &if expired { "Je sessie bij Blokmap is verlopen. Log opnieuw in om je reservaties te zien.".to_string() } else { format!("{}. Probeer het zo opnieuw.", upper_first(e.trim_end_matches('.'))) });
+                note(ui, if expired { Kind::Warn } else { Kind::Bad }, &if expired { "Sessie verlopen.".to_string() } else { format!("{}.", upper_first(e.trim_end_matches('.'))) });
                 if expired {
-                    if button(ui, "Opnieuw inloggen", Btn::Primary, false, true).clicked() { self.to_login(Some("Je sessie is verlopen. Log opnieuw in.".into())); return; }
-                } else if data.is_none() && button(ui, "Opnieuw proberen", Btn::Plain, false, self.mine.job.is_none()).clicked() {
+                    if button_ex(ui, "Inloggen", Btn::Primary, false, true, None, Some(Icon::Login)).clicked() { self.to_login(Some("Sessie verlopen. Log opnieuw in.".into())); return; }
+                } else if data.is_none() && icon_btn(ui, Icon::Refresh, "Opnieuw proberen", Btn::Plain, self.mine.job.is_none()).clicked() {
                     self.mine_load(&ctx);
                 }
             }
             match &data {
-                None if self.mine.err.is_none() => { ui.horizontal(|ui| { spinner(ui, 18.0); text(ui, "Reservaties laden…", f(14.0), pal(ui.ctx()).muted); }); }
+                None if self.mine.err.is_none() => { spinner(ui, 18.0); }
                 None => {}
                 Some(m) if m.series.is_empty() => self.mine_empty(ui),
                 Some(m) => self.mine_list(ui, m, &g, now),
@@ -176,7 +176,7 @@ impl App {
         }
         if let Some(r) = take(&mut self.mine.cancel_job) {
             match r {
-                Ok(c) => { self.mine.cancel_err = None; self.toast(if c.gone.len() == 1 { "Geannuleerd: 1 blok." } else { "Geannuleerd." }); }
+                Ok(c) => { self.mine.cancel_err = None; self.toast(if c.gone.len() == 1 { "Geannuleerd: 1 blok" } else { "Geannuleerd" }); }
                 Err(e) => self.mine.cancel_err = Some(e),
             }
             self.mine_load(ctx);
@@ -223,13 +223,13 @@ impl App {
                 text(ui, "Mijn reservaties", bold(24.0), p.text);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    let busy = self.mine.job.is_some();
-                    if icon_button(ui, Icon::Refresh, "Vernieuwen").clicked() && !busy { self.mine_load(&ctx); }
-                    let when = if busy { "bijwerken…".to_string() } else { data.map(|m| format!("bijgewerkt {}", fmt_hm(m.fetched_at))).unwrap_or_default() };
-                    text(ui, &when, f(12.5), p.muted);
+                    if self.mine.job.is_some() { spinner(ui, 16.0); }
+                    else {
+                        let tip = data.map(|m| format!("Vernieuwen (bijgewerkt {})", fmt_hm(m.fetched_at))).unwrap_or_else(|| "Vernieuwen".into());
+                        if icon_button(ui, Icon::Refresh, &tip).clicked() { self.mine_load(&ctx); }
+                    }
                 });
             });
-            para(ui, "Je reservaties van vandaag tot en met volgende week, zoals Blokmap ze kent.", 14.0, p.muted);
         });
     }
 
@@ -237,8 +237,8 @@ impl App {
         let p = pal(ui.ctx());
         card(ui, 20, |ui| {
             ui.spacing_mut().item_spacing.y = 12.0;
-            para(ui, "Je hebt geen reservaties voor de komende dagen.", 14.0, p.text);
-            if button(ui, "Een reservatie plannen", Btn::Plain, false, true).clicked() { self.tab = Tab::Book; }
+            text(ui, "Geen reservaties", f(14.0), p.muted);
+            if button_ex(ui, "Plannen", Btn::Plain, false, true, None, Some(Icon::Plus)).clicked() { self.tab = Tab::Book; }
         });
     }
 
@@ -268,11 +268,11 @@ impl App {
         let early = s.checkin == CheckIn::Done && running && later;
         card(ui, 18, |ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
-            // Kop links (loopt bij een lange naam door op een volgende regel), toestand rechts.
-            let mut head = format!("{} · {}", s.loc_name, hours(s));
-            if n > 1 { head.push_str(&format!(" · {n} blokken")); }
+            // Kop links (de uren, met het aantal blokken), toestand rechts.
+            let mut head = hours(s);
+            if n > 1 { head.push_str(&format!("  ·  {n} blokken")); }
             let (t, k) = series_state(s);
-            with_action(ui, "head", |ui| { ui.add(egui::Label::new(egui::RichText::new(&head).font(sb(14.5)).color(p.text)).wrap()); }, Some(|ui: &mut Ui| { badge(ui, t, k); }));
+            with_action(ui, "head", |ui| { ui.add(egui::Label::new(egui::RichText::new(&head).font(sb(15.0)).color(p.text)).wrap()); }, Some(|ui: &mut Ui| { badge(ui, t, k); }));
             let d = detail(s);
             if !d.is_empty() { text(ui, &d, f(13.0), p.muted); }
             ui.add_space(6.0);
@@ -280,12 +280,13 @@ impl App {
             let action = match s.kind {
                 checkin::Kind::Missed => None,
                 _ if end <= now => None,
-                _ if early => Some("Ik vertrek vroeger"),
-                _ => Some("Annuleren"),
+                _ if early => Some((Icon::Leave, "Ik vertrek vroeger")),
+                _ => Some((Icon::Trash, "Annuleren")),
             };
             let busy = self.mine.cancel_job.is_some();
             let mut ask = false;
-            with_action(ui, "checkin", |ui| checkin_line(ui, s, now), action.map(|a| |ui: &mut Ui| { ask = button(ui, a, Btn::Plain, false, !busy).clicked(); }));
+            let ask_ref = &mut ask;
+            with_action(ui, "checkin", |ui| checkin_line(ui, s, now), action.map(|(ic, tip)| move |ui: &mut Ui| { *ask_ref = icon_btn(ui, ic, tip, Btn::Plain, !busy).clicked(); }));
             if ask { self.ask_cancel(s, early, now); }
             // De Incheckwacht voor deze reeks: alleen zolang de eigen, verse lijst van dit tabblad nog een open check-in
             // toont (de lijst van de wacht kan ouder zijn, bv. net na het inchecken).
@@ -294,53 +295,50 @@ impl App {
             }
         });
     }
-    /// Wat de Incheckwacht met deze reeks doet, met "Niet vrijgeven" of "Toch vrijgeven" erbij, onder een lijn.
-    /// Niets te zeggen (alleen waarschuwen, en de waarschuwing is voorbij): geen lijn.
+    /// Wat de Incheckwacht met deze reeks doet, in één regel met een belletje, met "Niet vrijgeven" of "Toch
+    /// vrijgeven" erbij, onder een lijn. Niets te zeggen (alleen waarschuwen, en de waarschuwing is voorbij): geen lijn.
     fn guard_line(&mut self, ui: &mut Ui, g: &GuardState, gs: &GuardSeries, now: i64) {
         let ctx = ui.ctx().clone();
-        let p = pal(&ctx);
         let busy = self.mine.guard_job.is_some();
-        let warn_txt = (!gs.warned && gs.warn_at > now).then(|| format!("De Incheckwacht waarschuwt je om **{}** als je dan nog niet ingecheckt bent.", fmt_hm(gs.warn_at)));
-        if g.mode != Mode::Release && warn_txt.is_none() { return; }
+        let bell = (!gs.warned && gs.warn_at > now).then(|| format!("Waarschuwing om **{}**", fmt_hm(gs.warn_at)));
+        if g.mode != Mode::Release && bell.is_none() { return; }
         ui.add_space(6.0);
         hline(ui);
         ui.add_space(6.0);
         let mut hold = None;
+        let with_bell = |t: &str| match &bell { Some(b) => format!("{b} · {t}"), None => upper_first(t) };
         if g.mode == Mode::Release && gs.hold {
             // Kwam de waarschuwing al, dan komt er geen meer: niets beloven.
-            let t = if gs.warned { "De Incheckwacht geeft deze reservatie niet vrij." } else { "De Incheckwacht geeft deze reservatie niet vrij. De waarschuwing krijg je wel." };
-            with_action(ui, "guard", |ui| { para(ui, t, 13.5, p.muted); }, Some(|ui: &mut Ui| {
-                if link(ui, "Toch vrijgeven", 13.5).on_hover_text("De Incheckwacht waarschuwt je eerst opnieuw en geeft daarna je eerstvolgende blok vrij als je niet incheckt.").clicked() && !busy { hold = Some(false); }
+            with_action(ui, "guard", |ui| { guard_text(ui, &with_bell("niet vrijgeven"), false); }, Some(|ui: &mut Ui| {
+                if link(ui, "Toch vrijgeven", 13.5).on_hover_text("Je krijgt eerst opnieuw een waarschuwing.").clicked() && !busy { hold = Some(false); }
             }));
         } else if g.mode == Mode::Release && gs.will_release {
-            with_action(ui, "guard", |ui| { let t = match &gs.release_block {
-                Some(b) => format!("De Incheckwacht geeft je blok **{b}** vrij om **{}** als je niet incheckt. De blokken erna blijven staan.", fmt_hm(gs.release_at)),
-                None => format!("De Incheckwacht geeft je plaats vrij om **{}** als je niet incheckt.", fmt_hm(gs.release_at)),
+            let t = match &gs.release_block {
+                Some(b) => format!("Niet ingecheckt? Blok **{b}** vrij om **{}**", fmt_hm(gs.release_at)),
+                None => format!("Niet ingecheckt? Vrij om **{}**", fmt_hm(gs.release_at)),
             };
-            para(ui, &t, 13.5, p.text); }, Some(|ui: &mut Ui| {
-                let tip = if gs.warned { "De app geeft je plaats dan niet zelf vrij. Check je niet op tijd in, dan zet Blokmap je toch op afwezig." } else { "De app geeft je plaats dan niet zelf vrij. Check je niet op tijd in, dan zet Blokmap je toch op afwezig. De waarschuwing krijg je wel nog." };
+            with_action(ui, "guard", |ui| { guard_text(ui, &t, true); }, Some(|ui: &mut Ui| {
+                let tip = "De app geeft dan niets vrij. Check wel op tijd in, anders zet Blokmap je op afwezig.";
                 if button(ui, "Niet vrijgeven", Btn::Plain, false, !busy).on_hover_text(tip).clicked() { hold = Some(true); }
             }));
         } else if g.mode == Mode::Release {
-            let why = gs.why_not.clone().unwrap_or_default();
-            let mut t = warn_txt.map(|w| format!("{w} ")).unwrap_or_default();
-            t.push_str(&format!("De app geeft deze reservatie niet zelf vrij ({why})."));
-            para(ui, &t, 13.5, p.muted);
-        } else if let Some(w) = warn_txt {
-            para(ui, &w, 13.5, p.muted);
+            let r = guard_text(ui, &with_bell("niet vrijgeven"), false);
+            if let Some(why) = &gs.why_not { r.on_hover_text(upper_first(why)); }
+        } else if let Some(b) = &bell {
+            guard_text(ui, b, false);
         }
         if let Some(h) = hold { self.guard_hold(&ctx, &gs.key, h); }
     }
 
     /// Opent het vraagvenster om (een deel van) een reeks te annuleren.
     /// Bij "Ik vertrek vroeger" alleen de blokken die nog moeten beginnen (het blok waarin je zit, blijft staan), allemaal
-    /// aangevinkt. Bij "Annuleren" staat niets aangevinkt: meestal wil je maar een paar blokken kwijt ("Alle blokken").
+    /// aangevinkt. Bij "Annuleren" staat niets aangevinkt: meestal wil je maar een paar blokken kwijt ("Alles").
     fn ask_cancel(&mut self, s: &Series, early: bool, now: i64) {
         let blocks: Vec<&Resv> = s.blocks.iter().filter(|b| b.ends_at > now && (!early || b.starts_at > now)).collect();
-        if blocks.is_empty() { self.toast(if early { "Er is geen later blok meer om vrij te geven." } else { "Deze reservatie is al voorbij." }); return; }
+        if blocks.is_empty() { self.toast(if early { "Geen later blok meer" } else { "Al voorbij" }); return; }
         let picks = blocks.iter().map(|b| {
             let mut det = place(b);
-            if b.starts_at <= now { det = if det.is_empty() { "nu bezig".into() } else { format!("nu bezig · {det}") }; }
+            if b.starts_at <= now { det = if det.is_empty() { "nu".into() } else { format!("nu · {det}") }; }
             Pick { label: format!("{}–{}", b.start_time, b.end_time), detail: det, on: early }
         }).collect();
         let day = if s.day == today_bxl() { "vandaag".to_string() } else { fmt_day_long(&s.day) };
@@ -351,12 +349,9 @@ impl App {
     pub(super) fn mine_overlays(&mut self, ctx: &Context) {
         if let Some(mut a) = self.mine.ask.take() {
             let mut choice = 0;
-            let (title, body, danger) = if a.early {
-                ("Vroeger vertrekken", format!("**{}**. De blokken die nog moeten beginnen, geef je vrij; het blok waarin je nu zit, blijft staan. Je plaats komt meteen vrij voor iemand anders. Dat kan je niet ongedaan maken.", a.what), "Blokken vrijgeven")
-            } else {
-                ("Reservatie annuleren", format!("**{}**. Vink aan wat je wil annuleren. Je plaats komt meteen vrij voor iemand anders. Dat kan je niet ongedaan maken.", a.what), "Reservatie annuleren")
-            };
-            let buddy = if a.buddies.is_empty() { String::new() } else { format!("Je reserveerde samen met {}. De app annuleert alleen jouw reservatie; of Blokmap die van hen laat staan, is niet zeker. Laat het hen weten.", join_nl(&a.buddies)) };
+            let (title, danger) = if a.early { ("Vroeger vertrekken", "Vrijgeven") } else { ("Annuleren", "Annuleren") };
+            let body = format!("**{}** · niet ongedaan te maken", a.what);
+            let buddy = if a.buddies.is_empty() { String::new() } else { format!("Samen met {}: laat het hen weten.", join_nl(&a.buddies)) };
             confirm_pick(ctx, "mine-cancel", title, &body, &mut a.picks, &buddy, "Terug", danger, &mut choice);
             match choice {
                 1 | 3 => {}
@@ -371,8 +366,8 @@ impl App {
         }
         if let Some((lead, wake)) = self.mine.ask_release {
             let mut choice = 0;
-            let body = format!("Check je niet in, dan geeft de app **{lead} minuten voor het einde van de check-in** het eerstvolgende blok zelf vrij, zodat iemand anders het kan gebruiken. De blokken erna blijven staan: daarvoor check je in rond de start van het volgende blok, en de app waarschuwt je opnieuw. Eerst krijg je een melding met het uur; kies je dan **Niet vrijgeven**, dan geeft de app niets vrij (inchecken moet je wel nog op tijd). Verbergt Windows die melding (bv. met Niet storen), dan merkt de app dat niet en geeft ze het blok toch vrij.\n\nDe wacht werkt alleen terwijl de app draait of door Windows gestart wordt. Ze kijkt dan naar al je Blokmap-reservaties van deze en volgende week, ook die van blokmap.com of je gsm. Reservaties samen met vrienden, en reservaties waarover de app iets niet zeker weet, geeft ze nooit vrij: daarvoor krijg je alleen een melding.");
-            confirm(ctx, "guard-release", "Waarschuwen en vrijgeven?", &body, "Terug", "Vrijgeven aanzetten", &mut choice);
+            let body = format!("Niet ingecheckt **{lead} min voor het einde van de check-in**? Dan geeft de app je eerstvolgende blok vrij. Eerst krijg je een melding met **Niet vrijgeven**; verbergt Windows die (Niet storen), dan gebeurt het toch.");
+            confirm(ctx, "guard-release", "Waarschuwen en vrijgeven?", &body, "Terug", "Aanzetten", &mut choice);
             match choice {
                 1 | 3 => self.mine.ask_release = None,
                 2 => {
@@ -390,8 +385,11 @@ impl App {
         let p = pal(&ctx);
         card(ui, 20, |ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
-            sec_head(ui, "Incheckwacht", if g.active { "staat aan" } else { "" });
-            para(ui, "Check je in een zone met check-in niet op tijd in, dan zet Blokmap je op afwezig en komt je plaats vrij. De Incheckwacht waarschuwt je vooraf en kan je plaats zelf vrijgeven vlak voor het te laat is.", 13.5, p.muted);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                icon_ui(ui, 16.0, Icon::Bell, if g.active { p.ok } else { p.muted });
+                text(ui, "Incheckwacht", bold(15.0), p.text).on_hover_text("Waarschuwt voor je check-in sluit en kan je plaats vrijgeven als je niet komt. Inchecken doe je zelf, met de QR-code ter plaatse.");
+            });
             let (mode, lead, wake) = self.mine.guard_want.unwrap_or((g.mode, g.lead_min, g.wake));
             let sel = match mode { Mode::Off => 0, Mode::Warn => 1, Mode::Release => 2 };
             if let Some(i) = segmented(ui, &["Uit", "Waarschuwen", "Waarschuwen en vrijgeven"], sel, &[]) {
@@ -402,33 +400,29 @@ impl App {
             if mode == Mode::Release {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
-                    text(ui, "Vrijgeven", f(13.5), p.muted);
                     let cur = match lead { 3 => 0, 10 => 2, _ => 1 };
                     if let Some(i) = segmented(ui, &["3 min", "5 min", "10 min"], cur, &[]) { self.guard_set(&ctx, mode, [3, 5, 10][i], wake); }
-                    text(ui, "voor het einde van de check-in", f(13.5), p.muted);
+                    text(ui, "voor einde check-in", f(13.5), p.muted);
                 });
             }
             if mode != Mode::Off {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    if toggle(ui, wake, "Ook als de app gesloten is").clicked() { self.guard_set(&ctx, mode, lead, !wake); }
-                    info_tip(ui, "Windows start de app dan vlak voor het moment en wekt je pc uit slaapstand. Laat je pc aan de stroom.");
-                });
-                if let Some(t) = g.task_at.filter(|t| wake && *t > now) { text(ui, &format!("Windows start de app zelf om {}.", fmt_when_short(t)), f(12.5), p.muted); }
+                let mut tip = "Windows start de app vlak voor het moment en wekt je pc. Laat je pc aan de stroom.".to_string();
+                if let Some(t) = g.task_at.filter(|t| wake && *t > now) { tip.push_str(&format!(" Volgende start: {}.", fmt_when_short(t))); }
+                if toggle(ui, wake, "Ook als de app gesloten is").on_hover_text(tip).clicked() { self.guard_set(&ctx, mode, lead, !wake); }
             }
-            text(ui, "De app kan niet voor jou inchecken: dat doe je zelf, met de QR-code ter plaatse.", f(12.5), p.muted);
             if let Some(e) = &self.mine.guard_err { note(ui, Kind::Bad, e); }
             if let Some(w) = &g.why_inactive { note(ui, Kind::Warn, w); }
             if let Some(e) = &g.task_error { note(ui, Kind::Warn, e); }
-            if let Some(e) = &g.error { note(ui, Kind::Info, &format!("Blokmap antwoordt even niet goed ({e}). De Incheckwacht probeert het vanzelf opnieuw.")); }
+            if let Some(e) = &g.error { note(ui, Kind::Info, &format!("Blokmap antwoordt niet ({e})")); }
             if !g.events.is_empty() {
                 ui.add_space(2.0);
                 hline(ui);
                 ui.add_space(2.0);
                 ui.horizontal(|ui| {
-                    text(ui, "Wat gebeurde er?", sb(14.0), p.text);
+                    text(ui, "Logboek", sb(14.0), p.text);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if g.events.len() > 3 && link(ui, if self.mine.show_events { "Minder tonen" } else { "Alles tonen" }, 13.5).clicked() { self.mine.show_events = !self.mine.show_events; }
+                        let more = self.mine.show_events;
+                        if g.events.len() > 3 && icon_button(ui, if more { Icon::ChevUp } else { Icon::ChevDown }, if more { "Minder" } else { "Alles" }).clicked() { self.mine.show_events = !more; }
                     });
                 });
                 let n = if self.mine.show_events { g.events.len() } else { 3 };
@@ -458,37 +452,49 @@ impl App {
 /// De check-in van een reeks in één regel, met een pictogram ervoor.
 fn checkin_line(ui: &mut Ui, s: &Series, now: i64) {
     let p = pal(ui.ctx());
-    let n = s.blocks.len();
     // Het vroegst mogelijke einde: is het anker niet zeker, dan kan de check-in vroeger sluiten dan berekend. Nooit
     // een vast uur tonen dat te laat kan zijn.
     let unsure = |closes: i64| s.earliest_closes.filter(|e| *e < closes);
     let (ic, col, t, font) = match (s.kind, s.checkin) {
-        (checkin::Kind::Missed, _) => (Icon::Cross, p.bad, "Check-in gemist — Blokmap gaf je plaats vrij".to_string(), f(13.5)),
-        (checkin::Kind::Waiting, _) => (Icon::Info, p.muted, "Nog geen plaats toegewezen".to_string(), f(13.5)),
-        (_, CheckIn::Done) => (Icon::Check, p.ok, if n > 1 { format!("Ingecheckt voor alle {n} blokken") } else { "Ingecheckt".to_string() }, f(13.5)),
-        (_, CheckIn::NotNeeded) => (Icon::Check, p.muted, "Geen check-in nodig in deze zone".to_string(), f(13.5)),
-        (_, CheckIn::Window { closes, .. }) if now >= closes => (Icon::Cross, p.bad, if unsure(closes).is_some() { "De check-in is voorbij".to_string() } else { format!("De check-in sloot om {}", fmt_hm(closes)) }, f(13.5)),
-        (_, CheckIn::Window { closes, .. }) if unsure(closes).is_some_and(|e| now >= e) => (Icon::Warn, p.warn, "Check zo snel mogelijk in: de app weet niet zeker tot wanneer het kan".to_string(), sb(13.5)),
+        (checkin::Kind::Missed, _) => (Icon::Cross, p.bad, "Check-in gemist".to_string(), f(13.5)),
+        (checkin::Kind::Waiting, _) => (Icon::Info, p.muted, "Nog geen plaats".to_string(), f(13.5)),
+        (_, CheckIn::Done) => (Icon::Check, p.ok, "Ingecheckt".to_string(), f(13.5)),
+        (_, CheckIn::NotNeeded) => (Icon::Check, p.muted, "Geen check-in nodig".to_string(), f(13.5)),
+        (_, CheckIn::Window { closes, .. }) if now >= closes => (Icon::Cross, p.bad, if unsure(closes).is_some() { "Check-in voorbij".to_string() } else { format!("Check-in sloot om {}", fmt_hm(closes)) }, f(13.5)),
+        (_, CheckIn::Window { closes, .. }) if unsure(closes).is_some_and(|e| now >= e) => (Icon::Warn, p.warn, "Check zo snel mogelijk in".to_string(), sb(13.5)),
         (_, CheckIn::Window { closes, .. }) if unsure(closes).is_some() => {
             let e = unsure(closes).unwrap_or(closes);
             let soon = e - now <= SOON_MS;
-            (if soon { Icon::Warn } else { Icon::Info }, if soon { p.warn } else { p.text }, format!("Check in vóór {} (vroegst mogelijke einde, niet zeker)", fmt_hm(e)), sb(13.5))
+            (if soon { Icon::Warn } else { Icon::Info }, if soon { p.warn } else { p.text }, format!("Check in vóór {}", fmt_hm(e)), sb(13.5))
         }
-        (_, CheckIn::Window { opens, closes }) if now < opens => (Icon::Info, p.muted, format!("Inchecken kan van {} tot {}", fmt_hm(opens), fmt_hm(closes)), f(13.5)),
+        (_, CheckIn::Window { opens, closes }) if now < opens => (Icon::Info, p.muted, format!("Check-in {}–{}", fmt_hm(opens), fmt_hm(closes)), f(13.5)),
         (_, CheckIn::Window { closes, .. }) => {
             let soon = closes - now <= SOON_MS;
             (if soon { Icon::Warn } else { Icon::Info }, if soon { p.warn } else { p.text }, format!("Check in vóór {}", fmt_hm(closes)), sb(13.5))
         }
         // Niet gekend (zones niet te lezen, of een later blok met een check-in die niet te berekenen is): niets
         // beloven, wel de regel niet leeg laten.
-        (_, CheckIn::Unknown) => (Icon::Info, p.muted, "Tot wanneer je kan inchecken, is niet gekend".to_string(), f(13.5)),
+        (_, CheckIn::Unknown) => (Icon::Info, p.muted, "Check-in: onbekend".to_string(), f(13.5)),
     };
+    // Is het einde niet zeker, dan staat er het vroegst mogelijke einde; de uitleg zit achter de regel.
+    let unsure_now = matches!(s.checkin, CheckIn::Window { closes, .. } if s.kind == checkin::Kind::Placed && unsure(closes).is_some());
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         icon_ui(ui, 14.0, ic, col);
         let tc = if col == p.muted { p.muted } else if col == p.ok { p.text } else { col };
-        text(ui, &t, font, tc);
+        let r = text(ui, &t, font, tc);
+        if unsure_now { r.on_hover_text("Vroegst mogelijke einde: de app weet het niet zeker"); }
     });
+}
+/// Regel van de Incheckwacht bij een reeks: belletje en tekst (**nadruk** kan). `strong`: in de tekstkleur.
+fn guard_text(ui: &mut Ui, t: &str, strong: bool) -> egui::Response {
+    let p = pal(ui.ctx());
+    let col = if strong { p.text } else { p.muted };
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        icon_ui(ui, 14.0, Icon::Bell, col);
+        ui.add(egui::Label::new(job(t, 13.5, col, p.text)).wrap())
+    }).inner
 }
 /// Eén gebeurtenis van de Incheckwacht: tijd (met de dag als het niet vandaag was) en tekst.
 fn event_line(ui: &mut Ui, e: &GuardEvent) {

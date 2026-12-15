@@ -2,6 +2,16 @@
 
 All notable changes to Blokmap Reserveren. Download any version from the [releases page](https://github.com/Maxikozie/blokmap-snipe/releases). Versions follow `MAJOR.MINOR` (a patch number is added for bug-fix-only releases).
 
+## [2.7] - 2026-12-15
+
+A quieter window: much less text, icons instead of words.
+
+- Most of the explanation under buttons and headings is gone, and so are the small *i* tips and the warnings that kept repeating. Where a control needs a word of explanation, it is a tooltip now; the full story stays in *Hoe werkt het?*.
+- Buttons that were sentences are now one word or an icon with a tooltip: *Testen*, *Plannen*, *Start*, *Nieuw*, *Volgen*, *Stop*. In *Mijn reservaties* a bin cancels and a door with an arrow is *Ik vertrek vroeger*. The top bar uses icons for logging out, help and updating (a download arrow appears when a new version is out).
+- Step 3 shows the start choice as two tiles with an icon, *Automatisch* and *In dit venster*; the test is the *Testen* button below them.
+- *Mijn reservaties* puts the times of a series first, then location, zone and seat. The Incheckwacht's line for a series is one short sentence with a bell, for example *Niet ingecheckt? Blok 13:00–14:30 vrij om 13:25*.
+- The login screen is one button. The other ways to log in (*Andere manieren*: an Edge window or cookies) take a few short steps instead of long instructions.
+
 ## [2.6.1] - 2026-12-15
 
 The Incheckwacht now releases one block at a time, and cancelling starts with nothing ticked.

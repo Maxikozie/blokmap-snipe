@@ -8,18 +8,18 @@ Get **`Blokmap.Reserveren.exe`** from the [latest release](../../releases/latest
 
 Each release also has a `SHA256SUMS.txt`. To check your download, run `Get-FileHash Blokmap.Reserveren.exe` in PowerShell and compare the hash. If your antivirus flags the exe, it's a false positive: the exe is built on GitHub straight from this source, and you can [report it](https://www.microsoft.com/en-us/wdsi/filesubmission) or open an issue.
 
-**Updating.** From v2.4 on, the app tells you when a new version is out (*Bijwerken naar …* in the top bar). One click downloads it, checks it and restarts; your login and scheduled plan stay. See the [changelog](CHANGELOG.md) for what changed in each version. The older Node version (v1.2, 92 MB, opens in an Edge window) is still on the [releases page](../../releases).
+**Updating.** From v2.4 on, the app tells you when a new version is out (a download button in the top bar). One click downloads it, checks it and restarts; your login and scheduled plan stay. See the [changelog](CHANGELOG.md) for what changed in each version. The older Node version (v1.2, 92 MB, opens in an Edge window) is still on the [releases page](../../releases).
 
 ## How it works
 
-1. Open the app and click **Inloggen op Blokmap**. The real Blokmap site opens inside the app; log in with your normal account. The app notices when you're in and takes it from there. It never sees your password.
+1. Open the app and click **Inloggen**. The real Blokmap site opens inside the app; log in with your normal account. The app notices when you're in and takes it from there. It never sees your password.
 2. **Waar en wanneer**: pick a location, one or more days that open at the same time, and your time slots.
 3. **Extra** (optional): add buddies and up to six preferred zones (tables) in order, from the list or the floor plan.
-4. **Starten**: choose **Automatisch** and the app adds a Windows scheduled task that wakes the PC and starts it just before booking opens, plus a few backup starts. Or choose **In dit venster wachten** and leave the window open. **Test of alles klaar staat** checks that everything is ready.
+4. **Starten**: choose **Automatisch** and the app adds a Windows scheduled task that wakes the PC and starts it just before booking opens, plus a few backup starts. Or choose **In dit venster** and leave the window open. **Testen** checks that everything is ready.
 
 At opening time the app sends one request per day and keeps track of the waiting room and the lottery. If a slot is rejected, it tries once more. Your zone preference travels with each request the way the site sends it; if Blokmap refuses it, the app asks again without one. Your login and settings stay on your own PC in `%LOCALAPPDATA%\BlokmapReserveren`; the login tokens in there are encrypted with Windows DPAPI, so only your own Windows account can read them. Besides blokmap.com, the app itself only contacts GitHub: to see whether a newer version exists (on by default; you can turn that off under *Hoe werkt het?*) and to download an update when you click *Bijwerken*. See [Privacy](#privacy).
 
-If Google or Microsoft refuse to sign you in inside the app, open **Lukt het niet?** on the login screen: you can log in through a separate Edge window or paste your cookies by hand.
+If Google or Microsoft refuse to sign you in inside the app, open **Andere manieren** on the login screen: you can log in through a separate Edge window or paste your cookies by hand.
 
 ## Free seats (Vrije plaatsen)
 
@@ -31,7 +31,7 @@ Switch on **Meteen reserveren** and the app books the seat itself, with your zon
 
 The **Mijn reservaties** tab shows your reservations for this week and next, wherever you made them: in the app, on blokmap.com, or by a buddy who booked for you. Back-to-back blocks on the same day form one series, because Blokmap asks for one check-in per series. For each series you see the location, times, zone, seat, buddies, state and the check-in period, for example *Check in vóór 09:00*. If the app cannot be sure when check-in closes (the reservation has no creation time and the app first saw it after it started), it shows the earliest possible time and says it is not certain. A series stays on the list until 15 minutes after its last block; a missed check-in stays for the rest of the day.
 
-- **Annuleren** cancels one or more blocks of a series: tick the ones you want to cancel, or press *Alle blokken*. You can cancel a block until it ends.
+- **Annuleren** cancels one or more blocks of a series: tick the ones you want to cancel, or press *Alles*. You can cancel a block until it ends.
 - **Ik vertrek vroeger** appears when you are checked in and later blocks of the series still have to start. It cancels those later blocks; the block you are in stays. This is what the button with the same name on blokmap.com does.
 
 The app only sends your own reservations. According to Blokmap's documentation your buddies' reservations stay; this project has not checked that against the server, so let them know. After cancelling, the app reads the list again and only reports as cancelled what is really gone. Cancelling cannot be undone.
@@ -102,7 +102,7 @@ What it connects to, and why:
 
 The app has no analytics, telemetry or advertising, and contacts no other servers itself.
 
-**Changes to your system.** The app has no installer. It writes to `%LOCALAPPDATA%\BlokmapReserveren` and, when you update, next to the exe (the new version arrives as `.exe.new`; the previous one is kept as `.exe.old` until the restart cleans it up). When you choose *Automatisch*, it adds a Windows scheduled task (`BlokmapReserveren`) that starts it shortly before booking opens. *Annuleren* removes that task. If you let *Vrije plaatsen* start at a later time, it adds a second, one-time task (`BlokmapReserverenVrij`) that starts the app at that time; *Stoppen met kijken* removes it. If the Incheckwacht is on with *Ook als de app gesloten is*, it may add a third, one-time task (`BlokmapReserverenWacht`) that starts the app shortly before the Incheckwacht's next moment; the Incheckwacht moves that task when the moment changes and removes it when nothing is pending, when you switch it off and when you log out. After its first notification the app shows an icon in the notification area until you close it. Nothing is written to the registry. To remove the app completely: cancel any plan, stop watching for free seats, switch the Incheckwacht off, delete the exe and delete `%LOCALAPPDATA%\BlokmapReserveren`.
+**Changes to your system.** The app has no installer. It writes to `%LOCALAPPDATA%\BlokmapReserveren` and, when you update, next to the exe (the new version arrives as `.exe.new`; the previous one is kept as `.exe.old` until the restart cleans it up). When you choose *Automatisch*, it adds a Windows scheduled task (`BlokmapReserveren`) that starts it shortly before booking opens. *Annuleren* removes that task. If you let *Vrije plaatsen* start at a later time, it adds a second, one-time task (`BlokmapReserverenVrij`) that starts the app at that time; *Stop* removes it. If the Incheckwacht is on with *Ook als de app gesloten is*, it may add a third, one-time task (`BlokmapReserverenWacht`) that starts the app shortly before the Incheckwacht's next moment; the Incheckwacht moves that task when the moment changes and removes it when nothing is pending, when you switch it off and when you log out. After its first notification the app shows an icon in the notification area until you close it. Nothing is written to the registry. To remove the app completely: cancel any plan, stop watching for free seats, switch the Incheckwacht off, delete the exe and delete `%LOCALAPPDATA%\BlokmapReserveren`.
 
 **How the exe is built.** It is built by GitHub Actions straight from the source at the release tag; nothing built on a personal computer is published. Use `SHA256SUMS.txt` to check that your download is the published file.
 
