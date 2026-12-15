@@ -17,7 +17,12 @@ pub(super) fn cfg_days_text(c: &Cfg) -> String {
         _ => join_nl(&l.iter().map(|d| fmt_day_short(d)).collect::<Vec<_>>()),
     }
 }
-fn state_text(state: Option<&str>, none: (&'static str, Option<Kind>)) -> (&'static str, Option<Kind>) {
+/// De blokken die niet gelukt zijn (afgewezen of nooit aanvaard), als (dag, blok-id): om te volgen bij "Vrije plaatsen".
+fn failed_blocks(results: &[SlotResult]) -> Vec<(String, i64)> {
+    results.iter().filter(|r| !r.day.is_empty() && !crate::api::is_active(r.state.as_deref().unwrap_or(""))).map(|r| (r.day.clone(), r.id)).collect()
+}
+const FOLLOW_TIP: &str = "Opent Vrije plaatsen met deze blokken al aangevinkt. Komt er een plaats vrij, dan krijg je een melding. Starten doe je zelf.";
+pub(super) fn state_text(state: Option<&str>, none: (&'static str, Option<Kind>)) -> (&'static str, Option<Kind>) {
     match state {
         Some("Created") => ("Gereserveerd", Some(Kind::Ok)),
         Some("Present") => ("Ingecheckt", Some(Kind::Ok)),
@@ -194,6 +199,11 @@ impl App {
                                 self.plan_step = 0;
                                 if self.me.is_some() { self.enter_plan(&ctx); } else { self.to_login(None); }
                             }
+                            if ph == "done" && self.me.is_some() {
+                                if let Some((loc, blocks)) = cfg.as_ref().map(|c| (c.loc, failed_blocks(&e.results))).filter(|(_, b)| !b.is_empty()) {
+                                    if button(ui, "Volg deze blokken bij Vrije plaatsen", Btn::Plain, false, true).on_hover_text(FOLLOW_TIP).clicked() { self.watch_follow(&ctx, loc, &blocks); }
+                                }
+                            }
                         });
                     } else {
                         let busy = self.check_job.is_some();
@@ -217,7 +227,7 @@ impl App {
                     sec_head(ui, "Per blok", "");
                     results_list(ui, &e.results, ("Nog niet verstuurd", None));
                     if ph == "done" {
-                        note(ui, Kind::Info, "Inchecken: scan de **QR-code op je tafel**, van 5 minuten vóór tot 30 minuten na de start van je blok. Kan je niet komen? **Annuleer op tijd** op blokmap.com.");
+                        note(ui, Kind::Info, "Inchecken: scan ter plaatse de **QR-code**, één keer per reeks aansluitende blokken. Tot wanneer dat kan, zie je bij **Mijn reservaties**. Kan je niet komen? **Annuleer op tijd**, ook dat kan daar.");
                     }
                 });
             }
@@ -325,6 +335,10 @@ impl App {
                     self.last_dismissed = true;
                     self.plan_step = 0;
                     if self.me.is_some() { self.enter_plan(&ctx); } else { self.to_login(None); }
+                }
+                let blocks = failed_blocks(&last.results);
+                if last.phase == "done" && self.me.is_some() && !blocks.is_empty() && button(ui, "Volg deze blokken bij Vrije plaatsen", Btn::Plain, false, true).on_hover_text(FOLLOW_TIP).clicked() {
+                    self.watch_follow(&ctx, last.cfg.loc, &blocks);
                 }
             });
         });

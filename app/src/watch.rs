@@ -7,7 +7,10 @@
 //! aansturing van buitenaf (`backend::dispatch`, `/api/watch/...`). De types en de handtekeningen van de
 //! functies liggen vast; alleen de inhoud van de functies verandert.
 use crate::api::{self, is_active, is_waiting, r_state, SlotStats};
+use crate::backend;
+use crate::checkin::{CheckIn, Series};
 use crate::engine::CfgDay;
+use crate::guard;
 use crate::util::*;
 use crate::win;
 use serde::{Deserialize, Serialize};
@@ -210,6 +213,8 @@ pub fn start(cfg: WatchCfg) -> Result<(), String> {
         }
     }
     cfg.saved_at = now_ms();
+    // Je kiest deze blokken zelf om te volgen: wat je eerder vrijgaf, mag nu wel opnieuw.
+    guard::unblock(&cfg.days.iter().flat_map(|d| d.slot_ids.iter().map(|s| (d.day.clone(), *s))).collect::<Vec<_>>());
     let prev_task = halt() || load_saved().map(|s| s.task_at.is_some()).unwrap_or(false);
     // Een Windows-taak alleen als het kijkvenster echt later begint (anders wacht de open app gewoon zelf).
     let mut task_at = None;
@@ -435,6 +440,8 @@ struct Extra {
     /// Er is voor deze "vrije periode" al gemeld (opnieuw gewapend als het blok weer volzet is).
     notified: bool,
     attempts: u32,
+    /// "Niet opnieuw gereserveerd" (je gaf dit blok zelf vrij) staat al in de gebeurtenissen.
+    blocked_said: bool,
 }
 struct Watcher {
     cfg: WatchCfg,
@@ -635,6 +642,19 @@ impl Watcher {
         let cand: Vec<i64> = self.slots.iter()
             .filter(|s| s.status == "watching" && s.free.unwrap_or(0) > 0 && !self.extra.get(&s.id).map(|x| x.notified).unwrap_or(false))
             .map(|s| s.id).collect();
+        // Een blok dat je zelf annuleerde of dat de Incheckwacht vrijgaf: niet opnieuw reserveren, ook niet melden.
+        let mut cand2 = Vec::new();
+        for id in cand {
+            let Some(i) = self.idx(id) else { continue };
+            if !guard::blocked(&self.slots[i].day, id) { cand2.push(id); continue; }
+            if !self.extra.get(&id).is_some_and(|x| x.blocked_said) {
+                self.extra.entry(id).or_default().blocked_said = true;
+                let name = self.name(&self.slots[i]);
+                log(format!("vrije plaatsen: {name} — niet opnieuw gereserveerd (zelf vrijgegeven)"));
+                self.event("info", format!("{name}: Niet opnieuw gereserveerd: je gaf dit blok zelf vrij."));
+            }
+        }
+        let cand = cand2;
         if cand.is_empty() { return Ok(()); }
         // Vlak voor het melden of reserveren: is het niet al van jou?
         self.refresh_mine();
@@ -718,7 +738,8 @@ impl Watcher {
         let names: Vec<String> = ids.iter().filter_map(|id| self.idx(*id)).map(|i| self.name(&self.slots[i])).collect();
         for id in ids {
             self.set_status(*id, "booking", "");
-            self.extra.entry(*id).or_default().attempts += 1;
+            let x = self.extra.entry(*id).or_default();
+            x.attempts += 1;
         }
         self.publish();
         log(format!("vrije plaatsen: plaats vrij — reserveren: {}{}", join_nl(&names), if zones.is_empty() { String::new() } else { format!(" (voorkeur voor {} zone(s))", zones.len()) }));
@@ -821,7 +842,8 @@ impl Watcher {
         self.event("failed", format!("{name}: reserveren lukte niet. {why}"));
         win::notify(&format!("Plaats vrij: {name}"), &format!("Reserveren lukte niet ({}). Reserveer zelf op blokmap.com.", why.trim_end_matches('.')));
     }
-    fn booked(&mut self, id: i64, x: &Value) {
+    /// `mine`: je reservaties, net na deze boeking gelezen (None: lezen lukte niet).
+    fn booked(&mut self, id: i64, x: &Value, mine: Option<&backend::Mine>) {
         let Some(i) = self.idx(id) else { return };
         let zone = x.get("zone").and_then(|z| z.get("name")).and_then(|n| n.get("nl").and_then(|v| v.as_str()).or_else(|| n.as_str())).filter(|s| !s.is_empty()).map(|s| s.to_string());
         let seat = x.get("seatNumber").and_then(id_str);
@@ -832,7 +854,10 @@ impl Watcher {
         self.publish();
         log(format!("vrije plaatsen: {name} gereserveerd{}", if detail.is_empty() { String::new() } else { format!(" ({detail})") }));
         self.event("booked", format!("Gereserveerd: {name}{}.", if detail.is_empty() { String::new() } else { format!(" ({detail})") }));
-        win::notify(&format!("Gereserveerd: {name}"), &format!("{}{}.", self.cfg.loc_name, if detail.is_empty() { String::new() } else { format!(", {detail}") }));
+        let by = checkin_note(x, mine, now_ms());
+        win::notify(&format!("Gereserveerd: {name}"), &format!("{}{}.{by}", self.cfg.loc_name, if detail.is_empty() { String::new() } else { format!(", {detail}") }));
+        // De Incheckwacht kijkt meteen naar deze nieuwe reservatie.
+        guard::poke();
     }
     /// Volgt een aanvaarde aanvraag tot ~90 s: Created → gereserveerd, Rejected → verder kijken.
     fn follow(&mut self, ids: &[i64], day: &str) {
@@ -858,19 +883,35 @@ impl Watcher {
         let Ok(list) = api::my_reservations_days(&me, days) else { return };
         let set: HashSet<i64> = ids.iter().copied().collect();
         let best = api::best_per_slot(&list, &set);
+        // Pas als er echt iets geboekt is: één keer al je reservaties lezen (voor de check-in in de melding).
+        let mut mine: Option<Option<backend::Mine>> = None;
         for id in ids {
             let Some(x) = best.get(id) else { continue }; // nog niet zichtbaar
             let st = r_state(x);
             if self.idx(*id).map(|i| self.slots[i].status != "booking").unwrap_or(true) { continue; }
             if matches!(st, "Created" | "Present") {
                 let x = x.clone();
-                self.booked(*id, &x);
+                let m = mine.get_or_insert_with(|| backend::read_reservations().ok());
+                self.booked(*id, &x, m.as_ref());
             } else if !is_waiting(st) && !st.is_empty() {
                 let name = self.idx(*id).map(|i| self.name(&self.slots[i])).unwrap_or_default();
                 self.after_lost(*id, &name);
             }
         }
         self.publish();
+    }
+}
+
+/// Wat de melding over de check-in zegt, uit de reeks waar het geboekte blok nu in zit: het begin van die reeks
+/// bepaalt de check-in, niet dit blok. Alleen een uur als het venster zeker nog open is (het vroegst mogelijke
+/// einde); ingecheckt in die reeks: niets meer te doen; anders (onbekend, niet gelezen): kijk in de app.
+fn checkin_note(x: &Value, mine: Option<&backend::Mine>, now: i64) -> String {
+    let id = x.get("id").and_then(id_str);
+    let s: Option<&Series> = mine.and_then(|m| m.series.iter().find(|s| s.blocks.iter().any(|b| Some(&b.id) == id.as_ref())));
+    match s.map(|s| (&s.checkin, s.earliest_closes)) {
+        Some((CheckIn::Done, _)) => " Je bent al ingecheckt in deze reeks: opnieuw inchecken hoeft niet.".into(),
+        Some((CheckIn::Window { closes, .. }, e)) if e.unwrap_or(*closes) > now => format!(" Check in vóór {}.", fmt_hm(e.unwrap_or(*closes))),
+        _ => " Kijk bij Mijn reservaties tot wanneer je kan inchecken.".into(),
     }
 }
 
@@ -882,7 +923,7 @@ fn refusal(code: &str, status: u16) -> String {
     else if m("Overlap") { "Dit blok overlapt met een andere reservatie van jou.".into() }
     else if m("TooLong") { "Zo lang na elkaar reserveren laat Blokmap niet toe.".into() }
     else if m("TooShort") { "Dit blok is te kort volgens Blokmap.".into() }
-    else if m("Blacklist") { "Blokmap laat je tijdelijk niet reserveren (gemiste check-ins?).".into() }
+    else if m("Blacklist") { "Je bent buitengesloten voor deze locatie: Blokmap laat je hier niet reserveren.".into() }
     else if m("Acl") || m("Forbidden") || status == 403 { "Je mag in deze bibliotheek niet reserveren.".into() }
     else if m("Disabled") { "Reserveren staat uit in deze bibliotheek.".into() }
     else if m("OutOfBounds") { "Dit blok valt buiten wat je mag reserveren.".into() }

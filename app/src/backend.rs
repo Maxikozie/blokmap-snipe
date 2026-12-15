@@ -1,18 +1,26 @@
 //! Wat de app kan doen (plannen, testen, starten), gedeeld door het venster en de aansturing van buitenaf.
 use crate::api::{self, Me, UpcomingDay};
+use crate::checkin::{self, Resv, Series, ZoneRule};
 use crate::engine::{self, Cfg, CfgDay};
+use crate::guard;
 use crate::login;
 use crate::util::*;
 use crate::watch;
 use crate::win::{self, TaskInfo};
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::{BTreeSet, HashMap};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 pub static AUTO: AtomicBool = AtomicBool::new(false);
 pub static NO_WINDOW: AtomicBool = AtomicBool::new(false);
 /// Gestart door de Windows-taak van "Vrije plaatsen" (`--watch`): het venster opent dan geminimaliseerd.
 pub static WATCH_START: AtomicBool = AtomicBool::new(false);
+/// Gestart door de Windows-taak van de Incheckwacht (`--guard`): ook geminimaliseerd, en stopt vanzelf als er niets te doen is.
+pub static GUARD_START: AtomicBool = AtomicBool::new(false);
+/// De app stopt (het venster is al weg, de wacht werkt af): een tweede start wacht dan en start zelf.
+pub static QUITTING: AtomicBool = AtomicBool::new(false);
 
 // ───────────────────────── sessie ─────────────────────────
 #[derive(Clone, Debug, Default)]
@@ -31,7 +39,234 @@ pub fn logout() -> Result<(), String> {
     if watch::snapshot().cfg.is_some_and(|c| c.auto_book) && watch::running() { watch::stop(); }
     api::delete_cookie();
     api::clear_me();
+    guard::on_logout();
     Ok(())
+}
+
+// ───────────────────────── mijn reservaties ─────────────────────────
+/// Je reservaties van nu tot eind volgende week, in reeksen met hun check-in.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Mine {
+    pub series: Vec<Series>,
+    pub fetched_at: i64,
+    /// De klok van Blokmap (Date-header van de lezing); None als die ontbrak.
+    pub server_now: Option<i64>,
+    /// Klok van Blokmap min klok van de pc, gemeten vlak na het antwoord (Date-header, afgekapt op de seconde).
+    pub clock_skew: Option<i64>,
+    /// Zo lang duurde die lezing (ms): de echte afwijking ligt tussen `clock_skew − clock_lag` en `clock_skew` + 1 s.
+    #[serde(skip)]
+    pub clock_lag: i64,
+    pub me_id: String,
+}
+/// Wat annuleren opleverde: wat weg is en wat er (tegen de verwachting in) nog staat.
+#[derive(Clone, Debug, Serialize)]
+pub struct Cancelled { pub gone: Vec<Resv>, pub left: Vec<Resv> }
+
+/// Zones per locatie, 10 min onthouden. Een mislukte lezing wordt niet onthouden: de regels zijn dan onbekend.
+static ZONES: Mutex<Option<HashMap<i64, (i64, Vec<api::Zone>)>>> = Mutex::new(None);
+const ZONES_KEEP_MS: i64 = 10 * 60_000;
+/// Hoe lang zones en openingsblokken onthouden worden (tests: BLOKMAP_ZONES_KEEP_MS, 0 = nooit).
+fn keep_ms() -> i64 { env("BLOKMAP_ZONES_KEEP_MS").and_then(|s| s.parse::<i64>().ok()).filter(|n| *n >= 0).unwrap_or(ZONES_KEEP_MS) }
+fn zones_cached(loc: i64) -> Option<Vec<api::Zone>> {
+    let now = now_ms();
+    if let Some((at, z)) = lock(&ZONES).as_ref().and_then(|m| m.get(&loc)) { if now - at < keep_ms() { return Some(z.clone()); } }
+    let z = api::get_zones(loc).ok()?;
+    lock(&ZONES).get_or_insert_with(HashMap::new).insert(loc, (now, z.clone()));
+    Some(z)
+}
+/// Openingsblokken per (locatie, week), ook 10 min onthouden (alleen nodig als Blokmap locatie of uren weglaat).
+static SLOTS: Mutex<Option<HashMap<(i64, String), (i64, Vec<api::SlotStats>)>>> = Mutex::new(None);
+fn slots_cached(loc: i64, week: &str) -> Option<Vec<api::SlotStats>> {
+    let now = now_ms();
+    let key = (loc, week.to_string());
+    if let Some((at, s)) = lock(&SLOTS).as_ref().and_then(|m| m.get(&key)) { if now - at < keep_ms() { return Some(s.clone()); } }
+    let s = api::opening_times_stats(loc, week).ok()?.slots?;
+    lock(&SLOTS).get_or_insert_with(HashMap::new).insert(key, (now, s.clone()));
+    Some(s)
+}
+/// Namen van locaties die de app al zag (uit de reservaties zelf of uit de lijst van Blokmap).
+static LOC_NAMES: Mutex<Option<HashMap<i64, String>>> = Mutex::new(None);
+/// Wanneer de lijst van locaties laatst opgehaald werd (hoogstens om de 10 min).
+static LOCS_AT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+/// Locaties die de app al kent (planning, Vrije plaatsen, laatste resultaat), met hun naam.
+fn known_locs() -> Vec<(i64, String)> {
+    let mut v: Vec<(i64, String)> = Vec::new();
+    let cands = [engine::load_config().map(|c| (c.loc, c.loc_name)), watch::load_cfg().map(|c| (c.loc, c.loc_name)), engine::last_result().map(|r| (r.cfg.loc, r.cfg.loc_name))];
+    for (id, name) in cands.into_iter().flatten() { if id > 0 && !v.iter().any(|(x, _)| *x == id) { v.push((id, name)); } }
+    v
+}
+/// Zoveel reservaties waren de vorige keer onbruikbaar (om dat maar één keer te loggen).
+static DROPPED: AtomicUsize = AtomicUsize::new(0);
+/// De onbekende toestanden van de vorige keer (om ze maar één keer te loggen).
+static UNKNOWN: Mutex<String> = Mutex::new(String::new());
+
+/// Je reservaties zoals het venster ze toont (fout in het Nederlands, om te tonen).
+pub fn reservations() -> Result<Mine, String> { read_reservations().map_err(|e| e.msg()) }
+/// Eén weg voor het venster en de Incheckwacht: lezen bij Blokmap, aanvullen, en in reeksen opdelen.
+/// Doet netwerkoproepen: aanroepen vanuit een achtergrondtaak. Sessie verlopen: het onthouden profiel valt weg.
+pub fn read_reservations() -> Res<Mine> {
+    let r = read_mine();
+    if r.as_ref().is_err_and(|e| e.is_expired()) { api::clear_me(); }
+    r
+}
+fn read_mine() -> Res<Mine> {
+    if api::load_cookie().is_empty() { return Err(Fail::SessionExpired("Je bent niet ingelogd.".into())); }
+    let me = match api::me() { Some(m) => m, None => api::get_me()? };
+    let today = today_bxl();
+    // Twee lezingen: de week met vandaag erin (vandaag zelf als datum, zodat vandaag er altijd in zit, welke weekregel
+    // Blokmap ook volgt) en volgende week. Zonder dubbels.
+    let weeks = [today.clone(), add_days(&monday_of(&today), 7)];
+    // De lijst is zo oud als het moment vóór de eerste vraag (niet het einde van alles wat erna nog gelezen wordt).
+    let read_at = now_ms();
+    let (mut raw, mut at, mut server_now, mut clock_skew, mut clock_lag) = (Vec::<Value>::new(), HashMap::<String, usize>::new(), None, None, 0);
+    let mut doubts: Vec<checkin::Doubt> = Vec::new();
+    for wk in &weeks {
+        let t = now_ms();
+        let (list, date) = api::my_rows(&me.id, wk)?;
+        // Klok van Blokmap min die van de pc, tegen het moment vóór de vraag: de klok van Blokmap komt zo eerder te
+        // laat dan te vroeg uit (de veilige kant voor het einde van de check-in). Hoe lang de vraag duurde, zegt hoeveel
+        // vroeger ze kan zijn (de veilige kant voor "nooit vóór het aangekondigde tijdstip").
+        if let Some(d) = date { server_now = Some(d); clock_skew = Some(d - t); clock_lag = now_ms() - t; }
+        for x in list {
+            match x.get("id").and_then(id_str) {
+                Some(id) => match at.get(&id) {
+                    None => { at.insert(id, raw.len()); raw.push(x); }
+                    // Twee lezingen gaven een andere toestand (tussen de twee veranderd): ingecheckt wint, en die dag
+                    // bewaakt de wacht deze keer niet.
+                    Some(&i) => if api::r_state(&raw[i]) != api::r_state(&x) {
+                        doubts.push(checkin::Doubt { day: Some(api::r_day(&x).to_string()).filter(|d| !d.is_empty()), loc: checkin::row_loc(&x) });
+                        if api::r_state(&x) == "Present" { raw[i] = x; }
+                    },
+                },
+                None => raw.push(x),
+            }
+        }
+    }
+    // Zonder locatie of uren: de openingsblokken van de locaties die de app kent (alleen lezen, openbaar).
+    let mut hints = checkin::Hints::default();
+    if raw.iter().any(checkin::needs_hint) {
+        let mut locs: Vec<i64> = known_locs().into_iter().map(|(id, _)| id).collect();
+        for l in raw.iter().filter_map(checkin::row_loc) { if !locs.contains(&l) { locs.push(l); } }
+        for loc in locs {
+            for wk in &weeks {
+                for o in slots_cached(loc, wk).unwrap_or_default() { hints.add(o.id, loc, &o.day, &o.start_time, &o.end_time); }
+            }
+        }
+    }
+    let (rows, dropped) = checkin::parse_rows(&raw, &me.id, &hints);
+    if DROPPED.swap(dropped.len(), Ordering::SeqCst) != dropped.len() && !dropped.is_empty() {
+        warn(format!("mijn reservaties: {} reservatie(s) zonder bruikbare dag of uren overgeslagen (die dag geeft de Incheckwacht niets vrij)", dropped.len()));
+    }
+    doubts.extend(dropped);
+    let unknown: BTreeSet<&str> = rows.iter().map(|r| r.state.as_str()).filter(|s| checkin::unknown_state(s)).collect();
+    let unknown = unknown.into_iter().map(|s| if s.is_empty() { "(leeg)" } else { s }).collect::<Vec<_>>().join(", ");
+    if *lock(&UNKNOWN) != unknown {
+        if !unknown.is_empty() { warn(format!("mijn reservaties: onbekende toestand {unknown} (die dag geeft de Incheckwacht niets vrij)")); }
+        *lock(&UNKNOWN) = unknown;
+    }
+    let now = now_ms();
+    // VEILIGHEID: alle rijen van vandaag en later, ook blokken die al voorbij zijn. Een reeks wordt altijd uit al
+    // haar blokken gemaakt (een ingecheckt eerste blok dat al voorbij is, telt nog mee); pas daarna valt weg wat
+    // niet meer getoond hoeft te worden, per hele reeks.
+    let mut rows: Vec<Resv> = rows.into_iter().filter(|r| r.day >= today || r.ends_at > now - 15 * 60_000).collect();
+    // Check-in-regels uit de zones van elke locatie (openbaar). Lukt dat niet, dan blijven ze onbekend.
+    let mut rules: HashMap<i64, ZoneRule> = HashMap::new();
+    for loc in rows.iter().filter_map(|r| r.loc_id).collect::<BTreeSet<i64>>() {
+        for z in zones_cached(loc).unwrap_or_default() { if let Some(r) = ZoneRule::from_zone(&z) { rules.insert(z.id, r); } }
+    }
+    // Namen van locaties: uit de reservatie, uit wat de app kent, uit de lijst van Blokmap, anders "Locatie 70".
+    // De lijst van Blokmap wordt gelezen zonder het slot vast te houden (twee oproepen).
+    let known = known_locs();
+    let fetch = {
+        let mut names = lock(&LOC_NAMES);
+        let names = names.get_or_insert_with(HashMap::new);
+        for r in &rows { if let (Some(l), false) = (r.loc_id, r.loc_name.is_empty()) { names.insert(l, r.loc_name.clone()); } }
+        for (id, n) in known { if !n.is_empty() { names.entry(id).or_insert(n); } }
+        let last = LOCS_AT.load(Ordering::SeqCst);
+        rows.iter().any(|r| r.loc_name.is_empty() && r.loc_id.is_some_and(|l| !names.contains_key(&l))) && now - last > keep_ms()
+            && LOCS_AT.compare_exchange(last, now, Ordering::SeqCst, Ordering::SeqCst).is_ok()
+    };
+    let fetched = if fetch { api::get_locations() } else { Vec::new() };
+    {
+        let mut names = lock(&LOC_NAMES);
+        let names = names.get_or_insert_with(HashMap::new);
+        for l in fetched { if !l.name.is_empty() { names.entry(l.id).or_insert(l.name); } }
+        for r in rows.iter_mut().filter(|r| r.loc_name.is_empty()) {
+            r.loc_name = match r.loc_id {
+                Some(l) => names.get(&l).cloned().unwrap_or_else(|| format!("Locatie {l}")),
+                None => "Onbekende locatie".into(),
+            };
+        }
+    }
+    // Wanneer de app elke reservatie voor het eerst zag (nooit vroeger dan echt: de latere van pc- en Blokmap-klok).
+    let ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
+    let seen = guard::first_seen(&ids, server_now.map_or(now, |s: i64| s.max(now)));
+    let series = checkin::series_with(rows, &doubts, &rules, &seen).into_iter().filter(|s| checkin::visible(s, now, &today)).collect();
+    Ok(Mine { series, fetched_at: read_at, server_now, clock_skew, clock_lag, me_id: me.id })
+}
+
+/// Korte vorm van een reservatie-id voor het logboek.
+fn short(id: &str) -> &str { id.get(..8).unwrap_or(id) }
+/// Annuleert eigen reservaties (ook "Ik vertrek vroeger": dan alleen de latere blokken).
+/// VEILIGHEID: eerst een verse lezing; elke id moet daarin staan als jouw reservatie die nog niet voorbij is,
+/// anders wordt er niets verstuurd. Daarna opnieuw lezen om na te kijken wat echt weg is.
+/// Doet netwerkoproepen: aanroepen vanuit een achtergrondtaak.
+pub fn cancel(ids: &[String]) -> Result<Cancelled, String> {
+    let mut want: Vec<String> = Vec::new();
+    for id in ids { if !want.contains(id) { want.push(id.clone()); } }
+    if want.is_empty() { return Err("Kies minstens één blok om te annuleren.".into()); }
+    let before = read_reservations().map_err(|e| e.msg())?;
+    let now = now_ms();
+    let rows: Vec<Resv> = want.iter().filter_map(|id| before.series.iter().flat_map(|s| s.blocks.iter()).find(|b| b.id == *id && b.ends_at > now).cloned()).collect();
+    if rows.len() != want.len() {
+        warn(format!("annuleren geweigerd: {} reservatie(s) niet (meer) gevonden of al voorbij", want.len() - rows.len()));
+        return Err("Die reservatie bestaat niet meer.".into());
+    }
+    let what = rows.iter().map(|b| format!("{} {}–{} ({})", fmt_day_short(&b.day), b.start_time, b.end_time, short(&b.id))).collect::<Vec<_>>();
+    log(format!("annuleren: {}", join_nl(&what)));
+    let sent = api::cancel_reservations(&want);
+    if let Err(e) = &sent {
+        if e.is_expired() { api::clear_me(); return Err(e.msg()); }
+        warn(format!("annuleren: {} — de app kijkt na wat er nog staat", e.msg()));
+    }
+    // Opnieuw lezen: wat is echt weg?
+    let after = match read_reservations() {
+        Ok(m) => m,
+        Err(e) => {
+            return Err(match &sent {
+                Ok(()) => {
+                    // Blokmap nam het aan: niet opnieuw laten boeken, ook al kon de app het niet nakijken.
+                    for b in &rows { if let Some(s) = b.slot_id { guard::block_rebook(&b.day, s, b.ends_at); } }
+                    guard::poke();
+                    format!("Blokmap nam het annuleren aan, maar de app kon niet nakijken of het gelukt is ({}). Vernieuw de lijst.", e.msg())
+                }
+                Err(x) => format!("Annuleren mislukt: {}.", x.msg()),
+            });
+        }
+    };
+    // Weg = helemaal weg, of nog alleen als afgewezen. Staat een blok er nu als afwezig dat het ervoor niet was, dan
+    // kwam het annuleren te laat: de check-in is gemist (dat is geen annulering). Al de rest staat er nog.
+    let state_after = |id: &str| after.series.iter().flat_map(|s| s.blocks.iter()).find(|x| x.id == id).map(|x| x.state.clone());
+    let (mut gone, mut left, mut missed) = (Vec::new(), Vec::new(), Vec::new());
+    for b in rows {
+        match state_after(&b.id).as_deref() {
+            None | Some("Rejected") => gone.push(b),
+            Some("Absent") if b.state != "Absent" => missed.push(b),
+            _ => left.push(b),
+        }
+    }
+    for b in &gone { if let Some(s) = b.slot_id { guard::block_rebook(&b.day, s, b.ends_at); } }
+    if !gone.is_empty() || !missed.is_empty() { guard::poke(); }
+    log(format!("annuleren: {} weg, {} staat er nog{}", gone.len(), left.len(), if missed.is_empty() { String::new() } else { format!(", {} intussen afwezig (check-in gemist)", missed.len()) }));
+    if left.is_empty() && missed.is_empty() { return Ok(Cancelled { gone, left }); }
+    if !missed.is_empty() {
+        return Err(format!("Annuleren kwam te laat voor {} blok(ken): de check-in was al voorbij en Blokmap zette je op afwezig.{}", missed.len(), if left.is_empty() { String::new() } else { format!(" {} blok(ken) staat nog op je naam.", left.len()) }));
+    }
+    match sent {
+        Err(e) if gone.is_empty() => Err(format!("Annuleren mislukt: {}.", e.msg())),
+        _ => Err(format!("Annuleren is niet (helemaal) gelukt: {} van de {} blok(ken) staat nog op je naam. Probeer opnieuw, of annuleer op blokmap.com.", left.len(), left.len() + gone.len())),
+    }
 }
 
 // ───────────────────────── planning ─────────────────────────
@@ -305,7 +540,7 @@ pub fn state_json() -> Value {
     ev["cfg"] = match &e.cfg { Some(c) => json!({ "locName": c.loc_name, "day": c.day, "days": c.day_list() }), None => Value::Null };
     json!({
         "me": api::me(), "engine": ev, "login": login::state(), "log": log_tail(120), "now": now_ms(),
-        "watch": watch::snapshot(),
+        "watch": watch::snapshot(), "guard": guard::snapshot(), "ui": crate::ui::test_state(),
         "auto": AUTO.load(Ordering::SeqCst), "canWindowLogin": win::find_browser().is_some(), "last": engine::last_result(), "version": VERSION,
     })
 }
@@ -324,8 +559,12 @@ pub fn dispatch(method: &str, path: &str, body: &Value) -> (u16, Value) {
         (if e.is_expired() { 401 } else { 500 }, json!({ "error": e.msg(), "expired": e.is_expired() }))
     };
     let v = match (method, p) {
-        ("GET", "/api/ping") => json!({ "ok": true, "pid": std::process::id() }),
-        ("POST", "/api/show") => { crate::show_window(); json!({ "ok": true }) }
+        ("GET", "/api/ping") => json!({ "ok": true, "pid": std::process::id(), "quitting": QUITTING.load(Ordering::SeqCst) }),
+        ("POST", "/api/show") => {
+            if let Some(t) = body.get("tab").and_then(|t| t.as_str()) { crate::ui::open_tab(t); } // bv. {"tab":"mine"}
+            crate::show_window();
+            json!({ "ok": true })
+        }
         ("POST", "/api/auto") => json!({ "ok": true, "started": auto_start() }),
         ("GET", "/api/state") => state_json(),
         ("GET", "/api/session") => {
@@ -369,6 +608,25 @@ pub fn dispatch(method: &str, path: &str, body: &Value) -> (u16, Value) {
         },
         ("POST", "/api/watch/stop") => { watch::stop(); json!({ "ok": true }) }
         ("POST", "/api/watch/resume") => json!({ "ok": true, "running": watch::resume() }),
+        // Mijn reservaties
+        ("GET", "/api/reservations") => ok_or(reservations().map(|m| json!({ "ok": true, "series": m.series, "serverNow": m.server_now, "fetchedAt": m.fetched_at, "meId": m.me_id }))),
+        ("POST", "/api/reservations/cancel") => ok_or(cancel(&strs(body.get("ids"))).map(|c| json!({ "ok": true, "gone": c.gone.len(), "left": c.left.iter().map(|b| b.id.clone()).collect::<Vec<_>>() }))),
+        // Incheckwacht
+        ("GET", "/api/guard/state") => json!({ "guard": guard::snapshot() }),
+        ("POST", "/api/guard/set") => {
+            let mode = match body.get("mode").and_then(|m| m.as_str()) { Some("off") => guard::Mode::Off, Some("warn") => guard::Mode::Warn, Some("release") => guard::Mode::Release, _ => return (200, json!({ "ok": false, "error": "ongeldige stand" })) };
+            let cur = guard::snapshot();
+            let lead = body.get("leadMin").and_then(|l| l.as_i64()).unwrap_or(cur.lead_min);
+            let wake = body.get("wake").and_then(|w| w.as_bool()).unwrap_or(cur.wake);
+            // Aanzetten kan alleen ingelogd: het profiel is de eigenaar van de wacht.
+            if mode != guard::Mode::Off && api::me().is_none() && !api::load_cookie().is_empty() { let _ = api::get_me(); }
+            ok_or(guard::set(mode, lead, wake).map(|_| json!({ "ok": true, "guard": guard::snapshot() })))
+        }
+        ("POST", "/api/guard/hold") => match body.get("key").and_then(|k| k.as_str()) {
+            Some(k) => ok_or(guard::set_hold(k, body.get("hold").and_then(|h| h.as_bool()).unwrap_or(true)).map(|_| json!({ "ok": true }))),
+            None => json!({ "ok": false, "error": "geen reeks" }),
+        },
+        ("POST", "/api/guard/wake") => { log("incheckwacht: gewekt door de Windows-taak"); guard::poke(); json!({ "ok": true }) }
         _ => return (404, json!({ "error": "not found" })),
     };
     (200, v)

@@ -21,6 +21,7 @@ pub fn adopt_cookies(jar: &[(String, String)], how: &str) -> Res<Option<Me>> {
     api::save_cookie(&cookie);
     let me = api::get_me()?;
     log(format!("ingelogd als {} ({how})", me.username));
+    crate::guard::poke(); // de Incheckwacht kan weer werken
     Ok(Some(me))
 }
 /// Handmatig geplakte cookies. Bij een fout blijft de vorige login staan.
@@ -32,7 +33,7 @@ pub fn manual_login(text: &str) -> Result<Me, String> {
     let prev = api::load_cookie();
     api::save_cookie(&api::keep_session_cookies(&jar));
     match api::get_me() {
-        Ok(me) => { log(format!("ingelogd als {} (handmatig)", me.username)); Ok(me) }
+        Ok(me) => { log(format!("ingelogd als {} (handmatig)", me.username)); crate::guard::poke(); Ok(me) }
         Err(e) => {
             if prev.is_empty() { api::delete_cookie(); } else { api::save_cookie(&prev); }
             Err(if e.is_expired() { "Deze cookies zijn verlopen of ongeldig. Log opnieuw in op blokmap.com en exporteer opnieuw.".into() } else { format!("Geen verbinding met Blokmap ({})", e.msg()) })

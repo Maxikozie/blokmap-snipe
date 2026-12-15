@@ -77,11 +77,18 @@ pub fn http(r: Req) -> Res<Resp> {
         }};
     }
     let res = match r.method {
+        "GET" => prep!(agent().get(&r.url)).call(),
         "POST" => {
             let b = prep!(agent().post(&r.url));
             match &r.body { Some(s) => b.send(s.as_str()), None => b.send_empty() }
         }
-        _ => prep!(agent().get(&r.url)).call(),
+        // DELETE met een body: zo annuleert de site (`DELETE /reservations` met een lijst ids).
+        "DELETE" => {
+            let b = prep!(agent().delete(&r.url).force_send_body());
+            match &r.body { Some(s) => b.send(s.as_str()), None => b.send_empty() }
+        }
+        // Nooit stilletjes iets anders versturen dan gevraagd.
+        m => return other(format!("onbekende HTTP-methode {m}")),
     };
     let mut res = res.map_err(net_err)?;
     let status = res.status().as_u16();
@@ -328,6 +335,17 @@ fn wait_refresh_idle() {
     let mut st = lock(&REFRESH);
     while st.running { st = REFRESH_CV.wait(st).unwrap_or_else(|p| p.into_inner()); }
 }
+/// Zoals `wait_refresh_idle`, maar hoogstens `ms` lang. false = er wordt nog altijd ververst.
+fn refresh_idle_within(ms: u64) -> bool {
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(ms);
+    let mut st = lock(&REFRESH);
+    while st.running {
+        let left = until.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() { return false; }
+        st = REFRESH_CV.wait_timeout(st, left).map(|(g, _)| g).unwrap_or_else(|p| p.into_inner().0);
+    }
+    true
+}
 /// Ververst alleen als het toegangsbewijs niet lang genoeg meer geldig is (elke verversing wisselt het token om).
 pub fn ensure_fresh_session(valid_until: i64) -> Res<bool> {
     if let Some(exp) = token_exp("blokmap_access_token") { if exp > valid_until { return Ok(false); } }
@@ -335,19 +353,21 @@ pub fn ensure_fresh_session(valid_until: i64) -> Res<bool> {
     Ok(true)
 }
 
+/// `post` = POST, `delete` = DELETE (wint van `post`), anders GET.
 #[derive(Default)]
-pub struct Opts { pub post: bool, pub body: Option<Value>, pub no_auth: bool, pub timeout_ms: Option<u64> }
+pub struct Opts { pub post: bool, pub delete: bool, pub body: Option<Value>, pub no_auth: bool, pub timeout_ms: Option<u64> }
 /// Eén oproep naar de Blokmap-API, met automatisch verversen van de sessie bij 401.
 pub fn bm(path: &str, o: Opts) -> Res<Resp> {
     let auth = !o.no_auth;
     let body = o.body.as_ref().map(|b| b.to_string());
     let go = |cookie: &str| http(Req {
-        method: if o.post { "POST" } else { "GET" },
+        method: if o.delete { "DELETE" } else if o.post { "POST" } else { "GET" },
         url: format!("{}{}", api_base(), path),
         cookie: if auth { Some(cookie) } else { None },
         body: body.clone(),
         timeout_ms: o.timeout_ms.unwrap_or(15_000),
-        follow: true,
+        // Een DELETE volgt nooit een doorverwijzing (dat zou een GET zonder cookie worden): een 3xx is een fout.
+        follow: !o.delete,
         bare: false,
     });
     if auth { wait_refresh_idle(); }
@@ -458,7 +478,7 @@ impl SlotStats {
     }
 }
 /// "2026-12-10" + "09:00:00" (klok in Brussel) → ms.
-fn bxl_ms(day: &str, time: &str) -> Option<i64> {
+pub(crate) fn bxl_ms(day: &str, time: &str) -> Option<i64> {
     let t: String = time.chars().take(8).collect();
     let t = if t.len() == 5 { format!("{t}:00") } else { t };
     let n = chrono::NaiveDateTime::parse_from_str(&format!("{day} {t}"), "%Y-%m-%d %H:%M:%S").ok()?;
@@ -547,6 +567,10 @@ pub struct Zone {
     #[serde(skip)] pub reservable_until: String,
     /// Inchecken voor een blok kan tot zoveel seconden na de start (`reservationScanPeriodEnd`); daarna vervallen gemiste reservaties.
     #[serde(skip)] pub scan_end_sec: Option<i64>,
+    /// Vraagt deze zone een check-in (`isReservationScannable`)? None = Blokmap zei het niet.
+    #[serde(skip)] pub scannable: Option<bool>,
+    /// Inchecken kan vanaf zoveel seconden voor de start (`reservationScanPeriodStart`; 0 kan ook).
+    #[serde(skip)] pub scan_start_sec: Option<i64>,
 }
 /// Zoveel zones neemt Blokmap hoogstens aan als voorkeur.
 pub const MAX_ZONE_PREFS: usize = 6;
@@ -558,7 +582,9 @@ impl Zone {
             .or_else(|| n?.as_str().map(|x| x.trim()).filter(|x| !x.is_empty()))
             .map(|x| x.to_string()).unwrap_or_else(|| format!("Zone {id}"));
         Some(Zone { id, name, seats: v.get("seatCount").and_then(|x| x.as_i64()).unwrap_or(0), active_from: s(v, "activeFrom"), active_until: s(v, "activeUntil"), reservable_from: s(v, "reservableFrom"), reservable_until: s(v, "reservableUntil"),
-            scan_end_sec: v.get("reservationScanPeriodEnd").and_then(|x| x.as_array()).and_then(|a| a.first()).and_then(|x| x.as_i64()).filter(|x| *x > 0 && *x < 6 * 3600) })
+            scan_end_sec: v.get("reservationScanPeriodEnd").and_then(|x| x.as_array()).and_then(|a| a.first()).and_then(|x| x.as_i64()).filter(|x| *x > 0 && *x < 6 * 3600),
+            scannable: v.get("isReservationScannable").and_then(|x| x.as_bool()),
+            scan_start_sec: v.get("reservationScanPeriodStart").and_then(|x| x.as_array()).and_then(|a| a.first()).and_then(|x| x.as_i64()).filter(|x| (0..=6 * 3600).contains(x)) })
     }
     /// Kan je op die dag in deze zone reserveren? (Zelfde regel als de site: actief en reserveerbaar op die dag.)
     pub fn usable_on(&self, day: &str) -> bool {
@@ -669,6 +695,39 @@ pub fn my_reservations_days(me_id: &str, days: &[String]) -> Res<Vec<Value>> {
         if let Some(a) = all.data.as_array() { for x in a { if missing.iter().any(|d| d == r_day(x)) { put(x, &mut out); } } }
     }
     Ok(out)
+}
+/// Je reservaties van één week, met de Date-header van het antwoord (de klok van Blokmap, voor de check-in).
+/// Zonder het vangnet van `my_reservations`: wie dit gebruikt, leest altijd hele weken.
+pub fn my_rows(me_id: &str, week_of: &str) -> Res<(Vec<Value>, Option<i64>)> {
+    let r = get(&format!("/profiles/{me_id}/reservations?inWeekOf={week_of}"))?;
+    Ok((res_array(&r)?, r.date))
+}
+/// Kan dit een reservatie-id van Blokmap zijn (een UUID)? Alleen hex en streepjes, 8 tot 64 tekens.
+pub fn uuid_like(id: &str) -> bool {
+    (8..=64).contains(&id.len()) && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') && id.chars().any(|c| c.is_ascii_hexdigit())
+}
+/// Annuleert je eigen reservaties zoals de site: `DELETE /reservations` met als body een JSON-lijst van ids.
+/// Eén aanvraag, niet herhaald (behalve na een 401: dan eerst de sessie verversen, zoals bij elke oproep).
+/// Weigert zonder iets te versturen als de lijst leeg is of een id geen reservatie-id kan zijn.
+/// Gelukt = elk 2xx-antwoord; wat erin staat, telt niet (de site kijkt er ook niet naar).
+pub fn cancel_reservations(ids: &[String]) -> Res<()> {
+    if ids.is_empty() { return other("Geen reservatie gekozen om te annuleren."); }
+    if ids.iter().any(|id| !uuid_like(id)) { return other("Dat is geen geldige reservatie."); }
+    let r = bm("/reservations", Opts { delete: true, body: Some(json!(ids)), timeout_ms: Some(20_000), ..Default::default() })?;
+    if r.ok() { return Ok(()); }
+    other(format!("Blokmap weigerde het annuleren ({})", if r.code().is_empty() { format!("HTTP {}", r.status) } else { r.code().to_string() }))
+}
+/// Voor de Incheckwacht: dezelfde DELETE, maar nooit laat en nooit twee keer. Ververst een andere draad net de
+/// sessie, dan hoogstens 1 s wachten; duurt het langer, of zegt `still_ok` (vlak voor het versturen nagekeken)
+/// nee, dan Ok(false): niets verstuurd. Een 401 wordt niet opnieuw verstuurd na een verversing: dat is een fout,
+/// en de wacht leest opnieuw en kijkt elke regel opnieuw na. Kortere wachttijd (10 s) dan bij een klik.
+pub fn cancel_reservations_once(ids: &[String], still_ok: impl Fn() -> bool) -> Res<bool> {
+    if ids.is_empty() { return other("Geen reservatie gekozen om te annuleren."); }
+    if ids.iter().any(|id| !uuid_like(id)) { return other("Dat is geen geldige reservatie."); }
+    if !refresh_idle_within(1_000) || !still_ok() { return Ok(false); }
+    let r = http(Req { method: "DELETE", url: format!("{}/reservations", api_base()), cookie: Some(&load_cookie()), body: Some(json!(ids).to_string()), timeout_ms: 10_000, follow: false, bare: false })?;
+    if r.ok() { return Ok(true); }
+    other(format!("Blokmap weigerde het annuleren ({})", if r.code().is_empty() { format!("HTTP {}", r.status) } else { r.code().to_string() }))
 }
 fn rank(state: &str) -> i32 {
     match state { "Created" | "Present" => 5, "Queued" => 4, "Pending" => 3, "Rejected" | "Absent" => 1, _ => 0 }
@@ -787,5 +846,27 @@ mod tests {
         assert_eq!((no.seats, no.free), (None, None));
         // zomertijd: 09:00 in Brussel = 07:00 UTC
         assert_eq!(no.starts_at, parse_iso("2026-07-01T07:00:00Z"));
+    }
+    #[test]
+    fn reservation_ids() {
+        assert!(uuid_like("8d1f2c3a-0b1c-4e5f-9a8b-7c6d5e4f3a2b"));
+        assert!(uuid_like("DEADBEEF"));
+        assert!(!uuid_like("r3-901") && !uuid_like("seed-902") && !uuid_like("1234567") && !uuid_like("--------") && !uuid_like(&"a".repeat(65)));
+        assert!(!uuid_like("8d1f2c3a-0b1c-4e5f-9a8b-7c6d5e4f3a2b\"]"));
+        // zonder ids of met een vreemde id: geweigerd vóór er iets verstuurd wordt
+        assert!(cancel_reservations(&[]).is_err());
+        assert!(cancel_reservations(&["x".to_string()]).is_err());
+    }
+    #[test]
+    fn zone_scan_fields() {
+        let z = Zone::from(&json!({ "id": 5, "name": { "nl": "Tafel" }, "isReservationScannable": true, "reservationScanPeriodStart": [0, 0], "reservationScanPeriodEnd": [1800, 0] })).unwrap();
+        assert_eq!((z.scannable, z.scan_start_sec, z.scan_end_sec), (Some(true), Some(0), Some(1800)));
+        let n = Zone::from(&json!({ "id": 6, "name": "Zaal" })).unwrap();
+        assert_eq!((n.scannable, n.scan_start_sec, n.scan_end_sec), (None, None, None));
+    }
+    #[test]
+    fn unknown_method_is_an_error() {
+        let r = http(Req { method: "PATCH", url: "http://127.0.0.1:9/x".into(), cookie: None, body: None, timeout_ms: 500, follow: false, bare: true });
+        assert!(matches!(r, Err(Fail::Other(m)) if m.contains("PATCH")));
     }
 }

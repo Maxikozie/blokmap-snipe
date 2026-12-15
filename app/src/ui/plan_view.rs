@@ -261,7 +261,7 @@ impl App {
             });
         }
         ui.add_space(2.0);
-        note(ui, Kind::Warn, "Niet opdagen = een **strike**. Kan je toch niet? Annuleer op tijd op blokmap.com.");
+        note(ui, Kind::Warn, "Kom je niet opdagen in een zone met check-in, dan zet Blokmap je op **afwezig**. Kan je toch niet? Annuleer op tijd bij **Mijn reservaties**.");
     }
 
     // ───────────────────────── stap 2: extra's ─────────────────────────
@@ -286,7 +286,7 @@ impl App {
         ui.spacing_mut().item_spacing.y = 10.0;
         let n = self.friend_sel.len();
         sec_head_tip(ui, "Samen met vrienden", &if n > 0 { format!("{n} van {MAX_FRIENDS} gekozen") } else { format!("hoogstens {MAX_FRIENDS}") },
-            "Je reserveert dan ook voor hen, naast elkaar als het kan. Zij hoeven zelf niets te doen en gebruiken deze app dus **niet** ook voor dezelfde blokken. Komen ze niet opdagen, dan krijgen zij een strike.");
+            "Je reserveert dan ook voor hen, naast elkaar als het kan. Zij hoeven zelf niet te reserveren en gebruiken deze app dus **niet** ook voor dezelfde blokken. Inchecken doet wel ieder voor zich.");
         let gap = 8.0;
         let (cols, w) = grid_cols(ui.available_width(), 190.0, gap);
         let friends = self.friends.clone();

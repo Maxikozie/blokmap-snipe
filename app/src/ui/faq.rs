@@ -13,11 +13,11 @@ const FAQ: &[(&str, &[&str])] = &[
     ]),
     ("Volzet: kan de app melden als er een plaats vrijkomt?", &[
         "Ja. Open bovenaan **Vrije plaatsen**, kies de locatie, de dagen en de blokken die je wil, en van wanneer tot wanneer de app moet kijken. Zodra er op een van die blokken een plaats vrij is, krijg je een **Windows-melding**; klik erop en de app komt naar voren. Reserveren doe je dan zelf op blokmap.com. Blokken waarvoor je al een reservatie hebt, slaat de app over.",
-        "Zet je **Meteen reserveren** aan, dan neemt de app de plaats zelf zodra ze vrijkomt (met je zonevoorkeur, als je die hebt) en meldt hij of het gelukt is. Doe dat alleen voor blokken waarop je zeker komt: niet opdagen is een **strike**. Staat het uit, dan kijkt de app alleen: hij stuurt nooit een aanvraag om te testen of er plaats is.",
+        "Zet je **Meteen reserveren** aan, dan neemt de app de plaats zelf zodra ze vrijkomt (met je zonevoorkeur, als je die hebt) en meldt hij of het gelukt is. Doe dat alleen voor blokken waarop je zeker komt: kom je niet, dan zet Blokmap je (in een zone met check-in) op **afwezig**. Staat het uit, dan kijkt de app alleen: hij stuurt nooit een aanvraag om te testen of er plaats is.",
         "De app moet **open blijven** zolang hij kijkt (minimaliseren mag) en je pc moet aan staan. Begint je kijkvenster pas later, dan start Windows de app op dat moment zelf.",
     ]),
     ("Wanneer komen er plaatsen vrij?", &[
-        "Vooral wanneer reservaties **vervallen** van wie niet incheckt. Dat gebeurt een vaste tijd na de start van elk blok (in de Boekentoren 30 minuten, in sommige andere bibliotheken 20), en dus niet alleen 's morgens. Daarnaast annuleren mensen overdag hun reservatie.",
+        "Vooral wanneer reservaties **vervallen** van wie niet incheckt. Dat gebeurt een vaste tijd na de start van een reeks blokken (de zone bepaalt hoe lang, in de Boekentoren 30 minuten). Omdat een reeks bij elk blok kan beginnen, gebeurt dat de hele dag door. Daarnaast annuleren mensen overdag hun reservatie.",
         "De app kijkt ongeveer elke minuut naar de bezetting die blokmap.com voor iedereen toont, en rond die vervalmomenten om de 10 seconden.",
     ]),
     ("Hoe verdeelt Blokmap de plaatsen? (wachtzaal en loting)", &[
@@ -27,7 +27,7 @@ const FAQ: &[(&str, &[&str])] = &[
     ("Waarom moet ik inloggen? Is dat veilig?", &[
         "Om voor jou te reserveren heeft de app jouw \"inlogbewijs\" (cookies) nodig. Met de knop **Inloggen op Blokmap** opent de echte Blokmap-site hier in de app (in een eigen, afgeschermd venster, los van je gewone browser). Je logt in zoals altijd, ook met Google of je UGent-account. Zodra je ingelogd bent, neemt de app alleen dat bewijs over. Je wachtwoord ziet de app nooit.",
         "Weigert Google of Microsoft de login in de app? Kies dan bij **Lukt het niet?** voor het Edge-venster of voor de handmatige manier.",
-        "Alles blijft op je eigen pc (in **%LOCALAPPDATA%\\BlokmapReserveren**) en wordt alleen naar blokmap.com gestuurd. Klik je op **Uitloggen**, dan wordt het gewist.",
+        "Dat bewijs blijft op je eigen pc (in **%LOCALAPPDATA%\\BlokmapReserveren**) en wordt alleen naar blokmap.com gestuurd. Klik je op **Uitloggen**, dan wordt het gewist.",
     ]),
     ("Wat zijn cookies?", &[
         "Een cookie is een klein bestandje dat je browser bewaart als je inlogt. Het werkt als een toegangsbadge: zolang je het hebt, weet Blokmap dat jij het bent. Daarom: deel je cookies met **niemand**.",
@@ -49,18 +49,32 @@ const FAQ: &[(&str, &[&str])] = &[
         "Kies je niets, dan is elke zone goed. Aanvaardt Blokmap je voorkeur om een of andere reden niet, dan vraagt de app meteen opnieuw aan zonder voorkeur. Na de verdeling zie je hier (en op blokmap.com) waar je zit.",
     ]),
     ("Kan ik samen met vrienden reserveren?", &[
-        "Ja, als jullie op Blokmap **bevriend** zijn (buddies). In stap 2 (**Extra's**) vink je ze aan, **hoogstens 5**, net zoals op de site. Jij reserveert dan voor de hele groep, naast elkaar als het kan. Zij hoeven zelf niets te doen; komen ze niet opdagen, dan krijgen zij een strike. Je vrienden moeten deze app dan niet ook gebruiken voor dezelfde blokken, anders krijg je dubbele aanvragen.",
+        "Ja, als jullie op Blokmap **bevriend** zijn (buddies). In stap 2 (**Extra's**) vink je ze aan, **hoogstens 5**, net zoals op de site. Jij reserveert dan voor de hele groep, naast elkaar als het kan. Zij hoeven zelf niets te reserveren, maar inchecken doet ieder voor zich. Je vrienden moeten deze app dan niet ook gebruiken voor dezelfde blokken, anders krijg je dubbele aanvragen.",
         "Lukt het niet met de groep (bv. groep te groot of een vriend heeft al een plaats), dan probeert de app het automatisch voor jou alleen.",
     ]),
+    ("Hoe check ik in?", &[
+        "Ter plaatse scan je de **QR-code** met je gsm (blokmap.com, ingelogd), bv. op een scherm aan de ingang. Eén scan volstaat voor een hele reeks aansluitende blokken.",
+        "Wanneer dat kan, hangt af van de zone: meestal van een halfuur vóór tot een halfuur na de start van je eerste blok. Bij **Mijn reservaties** zie je per reeks tot wanneer. Ben je te laat? Scan toch: is er nog een plaats vrij, dan krijg je die. Zones zonder check-in vragen geen scan.",
+    ]),
     ("Wat als ik niet kom opdagen?", &[
-        "Dan krijg je een **strike**, per blok. Elk blok is een aparte reservatie: kies dus alleen de blokken waarop je echt komt. Daarom reserveert de app alleen dagen die jij kiest en waarvan de reservatie nog moet openen. Kan je toch niet? Annuleer op blokmap.com bij \"Mijn reservaties\".",
+        "Check je in een zone met check-in niet op tijd in, dan zet Blokmap je op **afwezig** en komt je plaats vrij voor iemand anders, voor de rest van die reeks blokken. Blokmap houdt dat bij en zegt zelf: als dit vaak gebeurt, kan je uitgesloten worden van reserveren.",
+        "Kies dus alleen blokken waarop je echt komt; daarom reserveert de app alleen dagen die jij kiest. Kan je toch niet? **Annuleer** op tijd, in de app bij **Mijn reservaties** of op blokmap.com. Dan kan iemand anders je plaats gebruiken.",
+    ]),
+    ("Hoe annuleer ik?", &[
+        "In de app: open bovenaan **Mijn reservaties**. Bij elke reeks blokken staat **Annuleren**; je vinkt aan welke blokken weg mogen en bevestigt. Ben je ingecheckt en wil je vroeger naar huis, dan staat er **Ik vertrek vroeger**: zo geef je de blokken vrij die nog moeten beginnen.",
+        "Annuleren kan je niet ongedaan maken: je plaats komt meteen vrij voor iemand anders. Reserveerde je samen met vrienden, dan annuleert de app alleen jouw reservatie; of Blokmap die van hen laat staan, is niet zeker. Laat het hen weten. Op blokmap.com kan het ook, bij \"Mijn reservaties\".",
+    ]),
+    ("Wat doet de Incheckwacht?", &[
+        "Ze let op je check-in. Je zet ze aan onderaan **Mijn reservaties**. Op **Waarschuwen** krijg je een Windows-melding een kwartier voor je check-in sluit, als je dan nog niet ingecheckt bent. Op **Waarschuwen en vrijgeven** geeft de app je plaats daarna ook zelf vrij, 3, 5 of 10 minuten voor het einde van de check-in, zodat iemand anders ze kan gebruiken. De melding zegt om hoe laat. Kan de app die melding niet tonen, dan geeft hij niets vrij; verbergt Windows ze (bv. met Niet storen), dan merkt de app dat niet en geeft hij toch vrij. Kom je toch nog? Kies bij die reservatie **Niet vrijgeven**: dan geeft de app ze niet vrij, maar inchecken moet je wel nog op tijd.",
+        "De wacht werkt alleen terwijl de app draait of door Windows gestart wordt. Ze kijkt dan naar al je reservaties van deze en volgende week, ook die van blokmap.com of je gsm. Reservaties samen met vrienden, en reservaties waarover de app iets niet zeker weet (bv. wanneer je check-in precies sluit), geeft ze nooit zelf vrij: daarvoor krijg je alleen de melding. Weet de app niet tot wanneer je kan inchecken, dan krijg je bij de start één melding. In zones zonder check-in is er niets te bewaken.",
+        "Met **Ook als de app gesloten is** start Windows de app vlak voor het moment zelf (een Windows-taak) en wekt hij je pc uit slaapstand. Laat je pc dan aan de stroom.",
+    ]),
+    ("Kan de app voor mij inchecken?", &[
+        "Nee. Inchecken doe je ter plaatse door de QR-code te scannen, en die code is beveiligd. De app kan dat niet en probeert het ook niet. Wat hij wel kan: je waarschuwen voor je check-in sluit en, als je dat wil, je plaats vrijgeven als je niet komt (de **Incheckwacht**).",
     ]),
     ("Wat doet \"Test of alles klaar staat\"?", &[
         "De app kijkt na of je ingelogd bent en of je login geldig blijft tot de reservatie opent, of je blokken en voorkeurzones nog bestaan, of de klok van je pc juist staat en of je laptop aan de stroom hangt. Daarna doet hij een **proefaanvraag**: Blokmap weigert die nog omdat de reservatie niet open is, maar zo weet je dat de aanvraag zelf klopt. Er wordt niets gereserveerd.",
         "Je vindt de knop in stap 3 (**Starten**), vóór je plant, en daarna op het scherm waar je de reservatie opvolgt (dan kijkt hij ook de automatische start na).",
-    ]),
-    ("Hoe check ik in?", &[
-        "In de bib scan je de **QR-code op je tafel** met je gsm (blokmap.com, ingelogd). Dat kan vanaf 5 minuten vóór tot 30 minuten na de start van je blok. Check je niet in, dan telt dat als niet komen opdagen.",
     ]),
     ("Waarom zie ik vandaag of dit weekend niet?", &[
         "Dat is een veiligheid. Je kan alleen dagen kiezen waarvan de reservatie nog moet openen. Zo kan de app nooit per ongeluk een dag reserveren die al open is.",
@@ -102,6 +116,9 @@ pub fn show(ctx: &Context, open: &mut bool, sel: &mut usize, update: Option<&str
             ui.add_space(8.0);
             egui::ScrollArea::vertical().max_height(h).min_scrolled_height(h).auto_shrink([false, true]).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
+                // Een net geopende vraag (ook een vraag onderaan) helemaal in beeld schuiven.
+                let last_id = egui::Id::unique("faq-last-open");
+                let last: Option<usize> = ui.ctx().data(|d| d.get_temp(last_id));
                 for (i, (q, paras)) in FAQ.iter().enumerate() {
                     let is_open = *sel == i;
                     let galley = ui.painter().layout_no_wrap((*q).to_owned(), sb(14.0), Color32::PLACEHOLDER);
@@ -112,14 +129,17 @@ pub fn show(ctx: &Context, open: &mut bool, sel: &mut usize, update: Option<&str
                     icon(ui.painter(), ir, if is_open { Icon::ChevUp } else { Icon::ChevDown }, if is_open || resp.hovered() { p.text } else { p.muted }, 1.6);
                     if resp.clicked() { *sel = if is_open { usize::MAX } else { i }; }
                     if is_open {
-                        egui::Frame::new().inner_margin(egui::Margin { left: 10, right: 22, top: 2, bottom: 12 }).show(ui, |ui| {
+                        let a = egui::Frame::new().inner_margin(egui::Margin { left: 10, right: 22, top: 2, bottom: 12 }).show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.spacing_mut().item_spacing.y = 9.0;
                             for t in paras.iter() { para(ui, t, 13.5, p.muted); }
-                        });
+                        }).response.rect;
+                        // Alleen onthouden wat echt getekend werd: een klik zet `sel` pas na dit beeld.
+                        if last != Some(i) { ui.scroll_to_rect(rect.union(a), None); ui.ctx().data_mut(|d| d.insert_temp(last_id, i)); }
                     }
                     if i + 1 < FAQ.len() { hline(ui); }
                 }
+                if *sel >= FAQ.len() { ui.ctx().data_mut(|d| d.insert_temp(last_id, usize::MAX)); }
             });
             hline(ui);
             ui.add_space(10.0);

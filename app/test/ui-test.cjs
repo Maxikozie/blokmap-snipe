@@ -1,6 +1,7 @@
 // Test het echte venster van begin tot eind tegen de nagebootste Blokmap:
 // inloggen in de app (ingebouwd venster) → 2 dagen kiezen → "In dit venster wachten" → reservatie afgewerkt.
 // Daarnaast: een tweede start van de exe moet zelf stoppen en het open venster tonen.
+// Tot slot: het tabblad "Mijn reservaties" gaat open (zoals na een klik op een melding) en toont de echte reeksen.
 // Gebruik: node test/ui-test.cjs [map-voor-schermafdrukken]   of   APP_EXE="...exe" node test/ui-test.cjs
 'use strict';
 const { spawn, spawnSync } = require('node:child_process');
@@ -52,5 +53,16 @@ const exited = (p, ms) => new Promise((res) => { if (p.exitCode !== null) return
   await sleep(1200); shot('2-klaar.png');
   if (appExited) return done(1, '❌ het venster sloot vanzelf na de reservatie');
   console.log('✔ het venster blijft open met het resultaat');
+  // "Mijn reservaties": het tabblad openen (zoals een klik op een melding van de Incheckwacht) en de echte reeksen zien
+  const reads0 = stats.resReads;
+  await call('/api/show', { tab: 'mine' });
+  for (let i = 0; i < 60; i++) { st = await call('/api/state'); if (st.ui && st.ui.view === 'mine' && st.ui.mine.loaded) break; await sleep(300); }
+  if (!st.ui || st.ui.view !== 'mine') return done(1, '❌ tabblad Mijn reservaties ging niet open: ' + JSON.stringify(st.ui));
+  if (!st.ui.mine.loaded || st.ui.mine.error) return done(1, '❌ Mijn reservaties niet geladen: ' + JSON.stringify(st.ui.mine));
+  if (st.ui.mine.blocks !== 10 || st.ui.mine.series < 2) return done(1, '❌ Mijn reservaties toont niet de 10 blokken: ' + JSON.stringify(st.ui.mine));
+  const reads1 = (await (await fetch(`http://127.0.0.1:${MP}/stats`)).json()).resReads;
+  if (!(reads1 > reads0)) return done(1, `❌ het tabblad las de lijst niet bij Blokmap (${reads0} → ${reads1})`);
+  console.log(`✔ Mijn reservaties toont ${st.ui.mine.blocks} blokken in ${st.ui.mine.series} reeksen, gelezen bij Blokmap`);
+  await sleep(800); shot('3-mijn-reservaties.png');
   done(0, '✅ venster-test geslaagd');
 })().catch((e) => done(1, '❌ ' + e.stack));

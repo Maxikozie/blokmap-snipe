@@ -1,7 +1,9 @@
-//! Het venster (egui): inloggen → plannen (in drie stappen) → opvolgen; daarnaast het tabblad "Vrije plaatsen".
+//! Het venster (egui): inloggen → plannen (in drie stappen) → opvolgen; daarnaast de tabbladen "Vrije plaatsen" en
+//! "Mijn reservaties".
 mod faq;
 mod floorplan;
 mod login_view;
+mod mine_view;
 mod plan_view;
 mod status_view;
 mod theme;
@@ -25,9 +27,23 @@ static CTX: Mutex<Option<Context>> = Mutex::new(None);
 static ALIVE: AtomicBool = AtomicBool::new(false);
 /// Is er een venster? (Zo ja, dan stopt de app niet vanzelf als de motor klaar is.)
 pub fn visible() -> bool { ALIVE.load(Ordering::SeqCst) }
-/// Haalt het venster naar voren (gevraagd door een tweede start van de exe).
+static RESTORED: AtomicBool = AtomicBool::new(false);
+/// Stond het venster al eens open (niet geminimaliseerd)? Dan gebruikt iemand de app: een start door de taak van
+/// de Incheckwacht stopt dan niet meer vanzelf.
+pub fn restored() -> bool { RESTORED.load(Ordering::SeqCst) }
+/// Gevraagd tabblad ("mine", "watch" of "book"), op te pikken bij het volgende beeld.
+static WANT_TAB: Mutex<Option<String>> = Mutex::new(None);
+/// Opent een tabblad bij het volgende beeld (aansturing van buitenaf: `/api/show {tab}`; tests).
+pub fn open_tab(tab: &str) { *lock(&WANT_TAB) = Some(tab.to_string()); }
+/// Wat het venster nu toont, voor de tests (`/api/state` → "ui"). Null zonder venster.
+static SHOWN: Mutex<Option<serde_json::Value>> = Mutex::new(None);
+pub fn test_state() -> serde_json::Value { lock(&SHOWN).clone().unwrap_or(serde_json::Value::Null) }
+/// Haalt het venster naar voren (gevraagd door een tweede start van de exe, of een klik op een melding).
+/// Kwam de laatste melding van de Incheckwacht, dan opent "Mijn reservaties".
 pub fn wake() {
+    if crate::guard::take_show_tab() { open_tab("mine"); }
     if let Some(c) = lock(&CTX).as_ref() {
+        RESTORED.store(true, Ordering::SeqCst);
         c.send_viewport_cmd(ViewportCommand::Minimized(false));
         c.send_viewport_cmd(ViewportCommand::Focus);
         c.request_repaint();
@@ -53,7 +69,10 @@ fn take<T: Send + 'static>(slot: &mut Option<Job<T>>) -> Option<T> {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum View { Loading, Login, Plan, Status, Watch }
+enum View { Loading, Login, Plan, Status, Watch, Mine }
+/// De tabbladen bovenaan (alleen ingelogd): "Reserveren" (plannen of opvolgen), "Vrije plaatsen", "Mijn reservaties".
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Tab { Book, Watch, Mine }
 struct Boot { session: Session }
 #[derive(Clone, Copy, PartialEq)]
 enum Mode { Auto, Wait }
@@ -71,8 +90,8 @@ pub struct App {
     /// Sluiten gevraagd terwijl er naar vrije plaatsen gekeken wordt; `allow_close` = toch sluiten.
     confirm_close_watch: bool,
     allow_close: bool,
-    /// Bovenaan gekozen: het tabblad "Vrije plaatsen" in plaats van "Reserveren".
-    watch_tab: bool,
+    /// Bovenaan gekozen tabblad.
+    tab: Tab,
     confirm_logout: bool,
     logout_job: Option<Job<Plan>>,
     // inloggen
@@ -128,9 +147,11 @@ pub struct App {
     confirm_cancel: bool,
     cancel_job: Option<Job<Plan>>,
     last_plan_refresh: Instant,
-    // hulp bij het nakijken van de schermen (alleen met BLOKMAP_UI / BLOKMAP_SHOT). Vlaggen: weblogin, manual, faq, log,
+    // hulp bij het nakijken van de schermen (alleen met BLOKMAP_UI / BLOKMAP_SHOT). Vlaggen: weblogin, manual, faq (faqN: vraag N open), log,
     // pickN (N dagen kiezen), zones, friends, allfriends, planbig, bottom, submit, check (test op het opvolgscherm of in
-    // stap 3), update, updbar (nep-update in de bovenbalk), watch (tabblad Vrije plaatsen), step2, step3 (die stap openen).
+    // stap 3), update, updbar (nep-update in de bovenbalk), watch (tabblad Vrije plaatsen), step2, step3 (die stap openen),
+    // mine (tabblad Mijn reservaties), minedemo (met voorbeeldreservaties), minecancel (vraag om te annuleren open),
+    // guarddemo (Incheckwacht op "vrijgeven", met gebeurtenissen), guardask (vraag bij de eerste keer "vrijgeven").
     debug: Vec<String>,
     started: Instant,
     shot_done: bool,
@@ -144,6 +165,8 @@ pub struct App {
     install_job: Option<Job<Result<(), String>>>,
     /// Alles van het scherm "Vrije plaatsen" (zie `watch_view.rs`).
     watch: watch_view::WatchUi,
+    /// Alles van het scherm "Mijn reservaties" en de Incheckwacht (zie `mine_view.rs`).
+    mine: mine_view::MineUi,
 }
 
 impl App {
@@ -159,9 +182,11 @@ impl App {
         *lock(&CTX) = Some(cc.egui_ctx.clone());
         ALIVE.store(true, Ordering::SeqCst);
         let debug: Vec<String> = env("BLOKMAP_UI").map(|s| s.split(',').map(|x| x.trim().to_string()).collect()).unwrap_or_default();
+        let has = |f: &str| debug.iter().any(|d| d == f);
+        let tab = if has("watch") { Tab::Watch } else if ["mine", "minedemo", "minecancel", "guarddemo", "guardask"].iter().any(|f| has(f)) { Tab::Mine } else { Tab::Book };
         let mut app = App {
             view: View::Loading, boot: None, me: None, plan: Plan::default(), plan_job: None, toast: None,
-            faq_open: debug.iter().any(|d| d == "faq"), faq_sel: 0, confirm_close: false, confirm_close_watch: false, allow_close: false, watch_tab: debug.iter().any(|d| d == "watch"), confirm_logout: false, logout_job: None,
+            faq_open: debug.iter().any(|d| d.starts_with("faq")), faq_sel: debug.iter().find_map(|d| d.strip_prefix("faq").and_then(|n| n.parse().ok())).unwrap_or(0), confirm_close: false, confirm_close_watch: false, allow_close: false, tab, confirm_logout: false, logout_job: None,
             login_msg: None, web: None, web_failed: false, web_request: false, noext_open: false, alt_open: debug.iter().any(|d| d == "manual"), cookie_text: String::new(), manual_job: None, manual_msg: None, edge_mode: false, edge_reading: false,
             loc: 70, locations: Vec::new(), loc_job: None, days: None, days_job: None, friends: Vec::new(), friends_job: None, friends_loaded: false, zones: Vec::new(), zones_job: None, floors: Vec::new(), floors_job: None, floor_tab: None, plan_big: false, zone_sel: Vec::new(),
             day_sel: BTreeSet::new(), cur_day: None, slots: BTreeSet::new(), friend_sel: BTreeSet::new(), mode: Mode::Auto, plan_step: 0, plan_scroll_top: false, draft_job: None, draft_checks: None, submit_job: None, submit_err: None, last_dismissed: false, last: None, last_read: None,
@@ -169,6 +194,7 @@ impl App {
             debug, started: Instant::now(), shot_done: false, dbg_done: [false; 5], first_frame: true, start_min: false,
             update: None, update_job: None, install_job: None,
             watch: watch_view::WatchUi::default(),
+            mine: mine_view::MineUi::default(),
         };
         app.start_boot(&cc.egui_ctx);
         app.update_job = Some(Job::spawn(&cc.egui_ctx, update::check));
@@ -221,6 +247,8 @@ impl App {
     fn after_login(&mut self, ctx: &Context, me: Me) {
         self.toast(format!("Ingelogd als {}", me.name));
         self.me = Some(me);
+        // Niets van een vorige login tonen (lijst, fouten, Incheckwacht van "Mijn reservaties").
+        self.mine = mine_view::MineUi::default();
         self.login_msg = None;
         self.web = None;
         self.edge_mode = false;
@@ -238,6 +266,10 @@ impl App {
 
     /// Verwerkt wat er in de achtergrond klaar is.
     fn pump(&mut self, ctx: &Context) {
+        // Een tabblad gevraagd van buitenaf (klik op een melding van de Incheckwacht, de tests).
+        if let Some(t) = lock(&WANT_TAB).take() {
+            self.tab = match t.as_str() { "mine" => Tab::Mine, "watch" => Tab::Watch, _ => Tab::Book };
+        }
         if self.last_read.map(|t| t.elapsed() > Duration::from_secs(3)).unwrap_or(true) {
             self.last_read = Some(Instant::now());
             self.last = engine::last_result().filter(|l| now_ms() - l.at < 40 * 3_600_000);
@@ -326,7 +358,7 @@ impl App {
         if let Some(r) = take(&mut self.install_job) {
             match r {
                 // De nieuwe versie start al: deze stopt.
-                Ok(()) => crate::quit(),
+                Ok(()) => { std::thread::spawn(|| { crate::quit_for_update(); }); }
                 Err(e) => { warn(format!("update mislukt: {e}")); self.toast(e); if !update::test_server() { win::open_url(update::RELEASES_URL); } }
             }
         }
@@ -370,8 +402,9 @@ impl eframe::App for App {
                 if let raw_window_handle::RawWindowHandle::Win32(w) = h.as_raw() { win::set_main_hwnd(w.hwnd.get()); }
             }
             // Gestart door de taak van "Vrije plaatsen": geminimaliseerd, zonder de aandacht te stelen.
-            self.start_min = backend::WATCH_START.load(Ordering::SeqCst);
+            self.start_min = backend::WATCH_START.load(Ordering::SeqCst) || backend::GUARD_START.load(Ordering::SeqCst);
         }
+        if !self.start_min && !RESTORED.load(Ordering::SeqCst) && !win::main_minimized() { RESTORED.store(true, Ordering::SeqCst); }
         // Alleen in de eerste anderhalve seconde: eframe toont het venster zelf na het eerste beeld, dus het
         // tweede beeld minimaliseert het opnieuw. Daarna blijft het venster met rust (je kan het gewoon openen).
         if self.start_min {
@@ -399,20 +432,24 @@ impl eframe::App for App {
         let body = Rect::from_min_max(pos2(screen.left(), bar.bottom()), screen.max);
         self.top_bar(ui, bar);
 
-        let modal_open = self.faq_open || self.confirm_close || self.confirm_close_watch || self.confirm_logout || self.confirm_cancel || self.plan_big;
+        let modal_open = self.faq_open || self.confirm_close || self.confirm_close_watch || self.confirm_logout || self.confirm_cancel || self.plan_big || self.mine.modal_open();
         let mut web_rect: Option<Rect> = None;
+        // De tabbladen "Vrije plaatsen" en "Mijn reservaties" liggen over de rest, zolang je ingelogd bent.
+        let tabs = self.me.is_some() && self.view != View::Login;
+        let shown = match self.tab { Tab::Watch if tabs => View::Watch, Tab::Mine if tabs => View::Mine, _ => self.view };
+        if shown != View::Mine { self.mine.leave(); }
         ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
             ui.set_clip_rect(body);
-            // Het tabblad "Vrije plaatsen" ligt over de rest, zolang je ingelogd bent.
-            let shown = if self.watch_tab && self.me.is_some() && self.view != View::Login { View::Watch } else { self.view };
             match shown {
                 View::Loading => { spinner_at(ui, body.center(), 34.0, p.accent, p.accent_soft); }
                 View::Login => web_rect = self.view_login(ui, body),
                 View::Plan => self.view_plan(ui, body),
                 View::Status => self.view_status(ui),
                 View::Watch => self.view_watch(ui, body),
+                View::Mine => self.view_mine(ui),
             }
         });
+        *lock(&SHOWN) = Some(serde_json::json!({ "view": format!("{shown:?}").to_lowercase(), "mine": self.mine.summary() }));
         // Alleen voor de tests (BLOKMAP_UI): zelf het inlogvenster openen en zelf de keuze bevestigen.
         if self.view == View::Login && self.dbg("weblogin") && !self.dbg_done[0] && self.web.is_none() { self.dbg_done[0] = true; self.web_request = true; }
         if self.view == View::Plan && self.dbg("planbig") && !self.dbg_done[2] && !self.floors.is_empty() && self.has_zone_choice() { self.dbg_done[2] = true; self.plan_big = true; }
@@ -460,7 +497,8 @@ impl eframe::App for App {
 impl App {
     /// Bovenbalk: logo, de tabbladen, en rechts je account, bijwerken, uitleg, thema en GitHub.
     /// Is het venster smal, dan vallen eerst je naam (blijft als tooltip op het rondje), dan de naam van de app
-    /// en dan het versienummer op de knop "Bijwerken" weg.
+    /// en dan het versienummer op de knop "Bijwerken" weg. Is het nog te smal, dan worden "Hoe werkt het?" en
+    /// "Uitloggen" een pictogram, en pas daarna heet het derde tabblad kort "Reservaties".
     fn top_bar(&mut self, ui: &mut Ui, bar: Rect) {
         let ctx = ui.ctx().clone();
         let p = pal(&ctx);
@@ -471,17 +509,27 @@ impl App {
         let btn_w = |s: &str| tw(s, sb(13.5)) + 24.0;
         let me = self.me.clone().filter(|_| self.view != View::Login);
         let tabs = me.is_some();
-        // stipjes: er wordt gekeken naar vrije plaatsen / er loopt een reservatie terwijl je het andere tabblad bekijkt
-        let dots = [engine::running() && self.watch_tab, crate::watch::running()];
-        let seg_w = if tabs { btn_w("Reserveren") + btn_w("Vrije plaatsen") + 10.0 + dots.iter().filter(|d| **d).count() as f32 * 12.0 } else { 0.0 };
+        // stipjes: er loopt een reservatie terwijl je een ander tabblad bekijkt / er wordt gekeken naar vrije plaatsen
+        let dots = [engine::running() && self.tab != Tab::Book, crate::watch::running()];
+        let n_dots = dots.iter().filter(|d| **d).count() as f32;
+        // zoals `segmented`: per tabblad de tekst + 28, de rand 2 × 3, een stipje 12
+        let seg_w = |third: &str| ["Reserveren", "Vrije plaatsen", third].iter().map(|l| tw(l, sb(13.5)) + 28.0).sum::<f32>() + 6.0 + n_dots * 12.0;
         let (gap, gap_r) = (12.0, 4.0);
         // vaste delen
-        let left = 26.0 + if tabs { gap + 8.0 + seg_w } else { 0.0 };
-        let mut right = 32.0 * 2.0 + btn_w("Hoe werkt het?") + gap_r * 3.0;
-        if let Some(_) = &me { right += 24.0 + btn_w("Uitloggen") + gap_r * 2.0 + 14.0; }
+        let left = |third: &str| 26.0 + if tabs { gap + 8.0 + seg_w(third) } else { 0.0 };
+        let upd_w = if self.update.is_some() { btn_w("Bijwerken") + gap_r } else { 0.0 };
+        let right = |help_icon: bool, out_icon: bool| {
+            let mut w = 32.0 * 2.0 + gap_r * 3.0 + upd_w + if help_icon { 32.0 } else { btn_w("Hoe werkt het?") };
+            if tabs { w += 24.0 + gap_r * 2.0 + 14.0 + if out_icon { 32.0 } else { btn_w("Uitloggen") }; }
+            w
+        };
+        let avail = inner.width() - 24.0;
+        let mut third = "Mijn reservaties";
+        let help_icon = left(third) + right(false, false) > avail;
+        let out_icon = help_icon && left(third) + right(true, false) > avail;
+        if out_icon && left(third) + right(true, true) > avail { third = "Reservaties"; }
         let upd_full = self.update.as_ref().map(|u| format!("Bijwerken naar {}", u.version));
-        if self.update.is_some() { right += btn_w("Bijwerken") + gap_r; }
-        let mut room = inner.width() - left - right - 24.0;
+        let mut room = avail - left(third) - right(help_icon, out_icon);
         // wat er nog bij kan, in volgorde van belang
         let app_w = tw("Blokmap Reserveren", sb(14.5)) + 10.0;
         let show_app = room >= app_w;
@@ -499,7 +547,8 @@ impl App {
             if show_app { text(ui, "Blokmap Reserveren", sb(14.5), p.text); }
             if tabs {
                 ui.add_space(8.0);
-                if let Some(i) = segmented(ui, &["Reserveren", "Vrije plaatsen"], self.watch_tab as usize, &dots) { self.watch_tab = i == 1; }
+                let sel = match self.tab { Tab::Book => 0, Tab::Watch => 1, Tab::Mine => 2 };
+                if let Some(i) = segmented(ui, &["Reserveren", "Vrije plaatsen", third], sel, &dots) { self.tab = [Tab::Book, Tab::Watch, Tab::Mine][i]; }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = gap_r;
@@ -510,7 +559,8 @@ impl App {
                     ctx.set_theme(next);
                     set_setting("theme", serde_json::json!(if dark { "light" } else { "dark" }));
                 }
-                if button(ui, "Hoe werkt het?", Btn::Ghost, false, true).clicked() { self.faq_open = true; }
+                let help = if help_icon { icon_button(ui, Icon::Info, "Hoe werkt het?") } else { button(ui, "Hoe werkt het?", Btn::Ghost, false, true) };
+                if help.clicked() { self.faq_open = true; }
                 if let Some(u) = self.update.clone() {
                     let busy = self.install_job.is_some();
                     let label = if busy { "Bijwerken…".to_string() } else if show_upd_full { format!("Bijwerken naar {}", u.version) } else { "Bijwerken".to_string() };
@@ -522,7 +572,8 @@ impl App {
                 }
                 if let Some(me) = &me {
                     ui.add_space(10.0);
-                    if button(ui, "Uitloggen", Btn::Ghost, false, true).clicked() {
+                    let out = if out_icon { icon_button(ui, Icon::Logout, "Uitloggen") } else { button(ui, "Uitloggen", Btn::Ghost, false, true) };
+                    if out.clicked() {
                         if engine::running() { self.toast("Er loopt een reservatie."); }
                         else if self.plan.scheduled() { self.confirm_logout = true; }
                         else { self.do_logout(ui.ctx()); }
@@ -538,6 +589,7 @@ impl App {
         if let Err(e) = backend::logout() { self.toast(e); return; }
         weblogin::forget_profile();
         self.me = None;
+        self.mine = mine_view::MineUi::default();
         self.logout_job = Some(Job::spawn(ctx, backend::plan));
     }
 
@@ -586,6 +638,7 @@ impl App {
                 _ => {}
             }
         }
+        self.mine_overlays(ctx);
         if let Some((msg, at)) = self.toast.clone() {
             let age = at.elapsed().as_secs_f32();
             if age > 4.0 { self.toast = None; } else {
@@ -655,6 +708,39 @@ fn confirm(ctx: &Context, id: &str, title: &str, body: &str, safe: &str, danger:
     if r.should_close() && *choice == 0 { *choice = 3; }
 }
 
+/// Eén keuze in `confirm_pick`: tekst, korte toevoeging rechts, aangevinkt.
+struct Pick { label: String, detail: String, on: bool }
+/// Vraagvenster zoals `confirm`, met een vinkvakje per keuze. `note` (mag leeg) staat gedempt onder de keuzes.
+/// De ingrijpende knop werkt pas als er iets aangevinkt is. `choice`: 1 = veilig, 2 = ingrijpend, 3 = weggeklikt.
+#[allow(clippy::too_many_arguments)]
+fn confirm_pick(ctx: &Context, id: &str, title: &str, body: &str, picks: &mut [Pick], note: &str, safe: &str, danger: &str, choice: &mut i32) {
+    let p = pal(ctx);
+    let r = egui::Modal::new(egui::Id::unique(("confirm-pick", id)))
+        .backdrop_color(Color32::from_black_alpha(if p.dark { 150 } else { 90 }))
+        .frame(egui::Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.line)).corner_radius(egui::CornerRadius::same(R_MODAL)).inner_margin(egui::Margin::same(24)).shadow(float_shadow(&p)))
+        .show(ctx, |ui| {
+            ui.set_width(440.0);
+            ui.spacing_mut().item_spacing.y = 10.0;
+            text(ui, title, bold(17.0), p.text);
+            para(ui, body, 14.0, p.muted);
+            ui.add_space(2.0);
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = 6.0;
+                for (i, k) in picks.iter_mut().enumerate() {
+                    ui.push_id(i, |ui| { if check_row(ui, k.on, &k.label, &k.detail).clicked() { k.on = !k.on; } });
+                }
+            });
+            if !note.is_empty() { para(ui, note, 13.0, p.muted); }
+            ui.add_space(8.0);
+            let any = picks.iter().any(|k| k.on);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if button(ui, safe, Btn::Primary, false, true).clicked() { *choice = 1; }
+                if button(ui, danger, Btn::Danger, false, any).clicked() { *choice = 2; }
+            });
+        });
+    if r.should_close() && *choice == 0 { *choice = 3; }
+}
+
 fn load_icon() -> egui::IconData {
     let mut out = egui::IconData::default();
     let dec = png::Decoder::new(std::io::Cursor::new(&include_bytes!("../../assets/icon.png")[..]));
@@ -687,7 +773,7 @@ pub fn run() {
         .with_icon(load_icon())
         // Gestart door de taak van "Vrije plaatsen": niet naar voren springen. De eerste beelden minimaliseren
         // het venster (`win::show_main_minimized`).
-        .with_active(!backend::WATCH_START.load(Ordering::SeqCst));
+        .with_active(!backend::WATCH_START.load(Ordering::SeqCst) && !backend::GUARD_START.load(Ordering::SeqCst));
     let mut options = eframe::NativeOptions { viewport, centered: true, ..Default::default() };
     // Een zuinige grafische kaart volstaat ruim; zo blijft een laptop koel terwijl het venster urenlang open staat.
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(s) = &mut options.wgpu_options.wgpu_setup { s.power_preference = eframe::wgpu::PowerPreference::LowPower; }

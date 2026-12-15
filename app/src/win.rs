@@ -6,7 +6,7 @@ use std::io::Read;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicIsize, AtomicU32, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WPARAM};
@@ -113,21 +113,42 @@ pub fn watch_task_name() -> String { format!("{}Vrij", task_name()) }
 /// Plant één start van de app (`--watch`) op `at_ms` (minstens 45 s van nu), die de pc ook wekt.
 /// Geeft het tijdstip (klok van de pc) terug. Nagekeken: Windows moet de taak echt hebben, met die start.
 pub fn schedule_watch(at_ms: i64) -> Res<String> {
+    let local = schedule_once(&watch_task_name(), "--watch", "Blokmap Reserveren: vrije plaatsen (eenmalig)", at_ms)?;
+    log(format!("vrije plaatsen: start gepland voor {local}"));
+    Ok(local)
+}
+pub fn unschedule_watch() { unschedule_named(&watch_task_name()); }
+
+/// De taak die de app start voor een moment van de Incheckwacht (waarschuwen, vrijgeven), ook als ze gesloten is.
+pub fn guard_task_name() -> String { format!("{}Wacht", task_name()) }
+/// Plant één start van de app (`--guard`) op `at_ms` (minstens 45 s van nu), die de pc ook wekt. Zoals `schedule_watch`.
+pub fn schedule_guard(at_ms: i64) -> Res<String> {
+    let local = schedule_once(&guard_task_name(), "--guard", "Blokmap Reserveren: Incheckwacht (eenmalig)", at_ms)?;
+    log(format!("incheckwacht: start gepland voor {local}"));
+    Ok(local)
+}
+pub fn unschedule_guard() { unschedule_named(&guard_task_name()); }
+
+/// Eén eenmalige start van deze exe met `arg`, die de pc wekt en ook op batterij start. Een taak met dezelfde naam
+/// wordt vervangen. Nagekeken: Windows moet de taak echt hebben, met die start (anders weer weg en een fout).
+fn schedule_once(task: &str, arg: &str, desc: &str, at_ms: i64) -> Res<String> {
     let at = at_ms.max(now_ms() + 45_000);
     let exe = self_exe();
     let dir = exe.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
     let script = format!(
         "try {{ $ErrorActionPreference='Stop'\n\
-$a = New-ScheduledTaskAction -Execute {exe} -Argument '--watch' -WorkingDirectory {dir}\n\
+$a = New-ScheduledTaskAction -Execute {exe} -Argument {arg} -WorkingDirectory {dir}\n\
 $t = New-ScheduledTaskTrigger -Once -At ([datetime]{when})\n\
 $s = New-ScheduledTaskSettingsSet -WakeToRun -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -Priority 4 -ExecutionTimeLimit ([TimeSpan]::Zero)\n\
-Register-ScheduledTask -TaskName {task} -Action $a -Trigger $t -Settings $s -Description 'Blokmap Reserveren: vrije plaatsen (eenmalig)' -Force | Out-Null\n\
+Register-ScheduledTask -TaskName {task} -Action $a -Trigger $t -Settings $s -Description {desc} -Force | Out-Null\n\
 $n = (Get-ScheduledTask -TaskName {task} | Get-ScheduledTaskInfo).NextRunTime\n\
 'ok ' + $(if ($n) {{ $n.ToString('o') }} else {{ '' }}) }} catch {{ 'FOUT: ' + $_.Exception.Message }}",
         exe = ps_quote(&exe.to_string_lossy()),
+        arg = ps_quote(arg),
         dir = ps_quote(&dir),
         when = ps_quote(&fmt_local(at)),
-        task = ps_quote(&watch_task_name()),
+        task = ps_quote(task),
+        desc = ps_quote(desc),
     );
     let out = ps(&script, Duration::from_secs(30));
     let last = out.lines().last().map(|l| l.trim().to_string()).unwrap_or_default();
@@ -136,15 +157,13 @@ $n = (Get-ScheduledTask -TaskName {task} | Get-ScheduledTaskInfo).NextRunTime\n\
         return other(format!("Plannen mislukt: {why}"));
     };
     if !parse_iso(next.trim()).map(|n| (n - at).abs() <= 90_000).unwrap_or(false) {
-        unschedule_watch();
+        unschedule_named(task);
         return other("Plannen mislukt: Windows heeft de taak niet goed bewaard. Probeer opnieuw.");
     }
-    let local = fmt_local(at);
-    log(format!("vrije plaatsen: start gepland voor {local}"));
-    Ok(local)
+    Ok(fmt_local(at))
 }
-pub fn unschedule_watch() {
-    ps(&format!("Unregister-ScheduledTask -TaskName {} -Confirm:$false -ErrorAction SilentlyContinue; 'ok'", ps_quote(&watch_task_name())), Duration::from_secs(30));
+fn unschedule_named(task: &str) {
+    ps(&format!("Unregister-ScheduledTask -TaskName {} -Confirm:$false -ErrorAction SilentlyContinue; 'ok'", ps_quote(task)), Duration::from_secs(30));
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -273,6 +292,11 @@ pub fn show_main_minimized() -> bool {
         IsIconic(h) != 0
     }
 }
+/// Is het hoofdvenster nu geminimaliseerd? Zonder venster (nog niet getoond): nee.
+pub fn main_minimized() -> bool {
+    let h = main_hwnd() as HWND;
+    !h.is_null() && unsafe { IsIconic(h) != 0 }
+}
 pub fn message_box(text: &str, warning: bool) {
     unsafe {
         MessageBoxW(std::ptr::null_mut(), wide(text).as_ptr(), wide("Blokmap Reserveren").as_ptr(), MB_OK | MB_SETFOREGROUND | if warning { MB_ICONWARNING } else { MB_ICONINFORMATION });
@@ -323,10 +347,10 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
     if msg == TRAY_CB {
         // NOTIFYICON_VERSION_4: het soort gebeurtenis staat in het lage woord van lParam.
         let ev = (lp as usize & 0xffff) as u32;
-        if matches!(ev, NIN_BALLOONUSERCLICK | NIN_SELECT | NIN_KEYSELECT | WM_LBUTTONDBLCLK) {
-            // Niet in deze draad: het venster tonen mag de berichtenlus van het pictogram nooit ophouden.
-            std::thread::spawn(crate::show_window);
-        }
+        // Niet in deze draad: het venster tonen mag de berichtenlus van het pictogram nooit ophouden.
+        // Een klik op de melding zelf mag naar "Mijn reservaties" (melding van de Incheckwacht); op het pictogram niet.
+        if ev == NIN_BALLOONUSERCLICK { std::thread::spawn(crate::show_from_notice); }
+        else if matches!(ev, NIN_SELECT | NIN_KEYSELECT | WM_LBUTTONDBLCLK) { std::thread::spawn(crate::show_window); }
         return 0;
     }
     let tc = TASKBAR_CREATED.load(Ordering::SeqCst);
@@ -376,6 +400,7 @@ fn tray() -> Option<HWND> {
 /// op de melding haalt de app naar voren (`crate::show_window`). Geeft terug of de melding getoond kon worden.
 /// Met BLOKMAP_NO_TOAST (tests) komt ze alleen in het logboek.
 pub fn notify(title: &str, body: &str) -> bool {
+    crate::guard::clear_show_tab();
     log(format!("melding: {title} — {body}"));
     if env("BLOKMAP_NO_TOAST").is_some() { return false; }
     let Some(hwnd) = tray() else { warn("melding tonen lukte niet (systeemvak)"); return false; };
@@ -388,9 +413,17 @@ pub fn notify(title: &str, body: &str) -> bool {
         d.hBalloonIcon = lock(&TRAY_ICONS).1 as HICON;
         let mut ok = Shell_NotifyIconW(NIM_MODIFY, &d) != 0;
         if !ok && tray_add(hwnd) { ok = Shell_NotifyIconW(NIM_MODIFY, &d) != 0; } // pictogram was weg
-        if !ok { warn("melding tonen lukte niet (systeemvak)"); }
+        if ok { LAST_SHOWN.store(now_ms(), Ordering::SeqCst); } else { warn("melding tonen lukte niet (systeemvak)"); }
         ok
     }
+}
+/// Wanneer de laatste melding echt getoond werd (0 = nog geen).
+static LAST_SHOWN: AtomicI64 = AtomicI64::new(0);
+/// Werd er in de laatste `ms` een melding echt getoond? Dan mag de app niet vanzelf stoppen: met het pictogram
+/// verdwijnt ook de melding.
+pub fn shown_within(ms: i64) -> bool {
+    let t = LAST_SHOWN.load(Ordering::SeqCst);
+    t != 0 && now_ms() - t < ms
 }
 /// Ruimt op wat de meldingen nodig hadden (het pictogram in het systeemvak). Opgeroepen net voor de app stopt.
 pub fn notify_shutdown() {

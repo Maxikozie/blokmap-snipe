@@ -175,7 +175,7 @@ pub fn para(ui: &mut Ui, s: &str, size: f32, color: Color32) -> Response {
 
 // ───────────────────────── pictogrammen ─────────────────────────
 #[derive(Clone, Copy, PartialEq)]
-pub enum Icon { Check, Cross, Info, Warn, ChevDown, ChevUp, Target, Login, Back, Lock, Sun, Moon, GitHub }
+pub enum Icon { Check, Cross, Info, Warn, ChevDown, ChevUp, Target, Login, Logout, Back, Lock, Sun, Moon, GitHub, Refresh }
 pub fn icon(painter: &Painter, r: Rect, ic: Icon, color: Color32, w: f32) {
     let at = |x: f32, y: f32| pos2(r.left() + x * r.width(), r.top() + y * r.height());
     let st = Stroke::new(w, color);
@@ -204,6 +204,20 @@ pub fn icon(painter: &Painter, r: Rect, ic: Icon, color: Color32, w: f32) {
             line(&[(0.62, 0.12), (0.80, 0.12), (0.88, 0.20), (0.88, 0.80), (0.80, 0.88), (0.62, 0.88)]);
             line(&[(0.12, 0.5), (0.62, 0.5)]);
             line(&[(0.42, 0.29), (0.63, 0.5), (0.42, 0.71)]);
+        }
+        Icon::Logout => {
+            line(&[(0.38, 0.12), (0.20, 0.12), (0.12, 0.20), (0.12, 0.80), (0.20, 0.88), (0.38, 0.88)]);
+            line(&[(0.38, 0.5), (0.88, 0.5)]);
+            line(&[(0.67, 0.29), (0.88, 0.5), (0.67, 0.71)]);
+        }
+        Icon::Refresh => {
+            // Cirkel met een opening rechtsboven en een pijlpunt aan het einde (met de klok mee).
+            let (a0, a1) = (-1.05f32, 4.45f32);
+            let pts: Vec<(f32, f32)> = (0..=24).map(|i| { let a = a0 + (a1 - a0) * i as f32 / 24.0; (0.5 + a.cos() * 0.34, 0.5 + a.sin() * 0.34) }).collect();
+            line(&pts);
+            let (e, d) = ((0.5 + a1.cos() * 0.34, 0.5 + a1.sin() * 0.34), (-a1.sin(), a1.cos()));
+            let n = (-d.1, d.0);
+            line(&[(e.0 - d.0 * 0.2 + n.0 * 0.13, e.1 - d.1 * 0.2 + n.1 * 0.13), e, (e.0 - d.0 * 0.2 - n.0 * 0.13, e.1 - d.1 * 0.2 - n.1 * 0.13)]);
         }
         Icon::Back => { line(&[(0.82, 0.5), (0.2, 0.5)]); line(&[(0.45, 0.25), (0.2, 0.5), (0.45, 0.75)]); }
         Icon::Lock => {
@@ -439,6 +453,21 @@ pub fn checkbox_at(ui: &Ui, center: Pos2, on: bool, id: egui::Id) {
     ui.painter().rect_filled(r, 4.0, mix(p.surface, p.accent, s));
     ui.painter().rect_stroke(r, 4.0, Stroke::new(1.0, mix(p.line2, p.accent, s)), StrokeKind::Inside);
     if s > 0.05 { icon(ui.painter(), r.shrink(3.0), Icon::Check, on_accent(&p).gamma_multiply(s), 1.7); }
+}
+/// Aanklikbare regel met een vinkvakje over de volle breedte (keuzelijst in een vraagvenster): links de tekst, rechts
+/// een korte toevoeging. De aanroeper zet de waarde om bij `.clicked()`.
+pub fn check_row(ui: &mut Ui, on: bool, label: &str, detail: &str) -> Response {
+    let p = pal(ui.ctx());
+    let (r, resp) = tile(ui, vec2(ui.available_width(), 40.0), on, false);
+    checkbox_at(ui, pos2(r.left() + 20.0, r.center().y), on, resp.id);
+    let g = ui.painter().layout_no_wrap(label.to_owned(), sb(13.5), p.text);
+    let (x, gw) = (r.left() + 38.0, g.size().x);
+    ui.painter().galley(pos2(x, r.center().y - g.size().y / 2.0), g, p.text);
+    if !detail.is_empty() {
+        let clip = Rect::from_min_max(pos2(x + gw + 16.0, r.top()), pos2(r.right() - 12.0, r.bottom()));
+        ui.painter().with_clip_rect(clip).text(pos2(clip.right(), r.center().y), egui::Align2::RIGHT_CENTER, detail, f(13.0), p.muted);
+    }
+    resp
 }
 /// Vakje met een volgnummer (stap, plaats in een volgorde). `on` = gevuld.
 pub fn num_box(painter: &Painter, center: Pos2, n: usize, on: bool, p: &Pal) {

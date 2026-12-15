@@ -128,6 +128,22 @@ impl App {
         }
         if take(&mut self.watch.stop_job).is_some() { self.watch.opts_at = None; self.toast("Gestopt met kijken."); }
     }
+    /// Opent "Vrije plaatsen" met deze locatie en precies deze blokken (dag, blok-id) aangevinkt, bv. de blokken die
+    /// bij het reserveren niet lukten. Starten doe je zelf. Kijkt de app al, dan eerst dat stoppen.
+    pub(super) fn watch_follow(&mut self, ctx: &Context, loc: i64, blocks: &[(String, i64)]) {
+        self.tab = super::Tab::Watch;
+        if watch::running() { self.toast("Er wordt al gekeken naar vrije plaatsen. Stop dat eerst om deze blokken te volgen."); return; }
+        let w = &mut self.watch;
+        w.loc = loc;
+        w.prefilled = true;
+        w.day_sel = blocks.iter().map(|(d, _)| d.clone()).collect();
+        w.slot_sel.clear();
+        w.want = blocks.iter().map(|(_, id)| *id).collect();
+        w.auto_book = false;
+        w.editing = true;
+        w.err = None;
+        self.watch_load(ctx, true);
+    }
     fn watch_load(&mut self, ctx: &Context, clear: bool) {
         let loc = self.watch.loc;
         if clear { self.watch.opts = None; }
@@ -317,7 +333,7 @@ impl App {
             info_tip(ui, "Aan: de app neemt de plaats zelf zodra ze vrijkomt en meldt je het resultaat. Uit: je krijgt alleen een melding en reserveert zelf op blokmap.com. De app stuurt dan nooit een aanvraag.");
         });
         if self.watch.auto_book {
-            note(ui, Kind::Warn, "Kom je niet opdagen, dan krijg je een **strike**. Zet dit alleen aan voor blokken waarop je zeker komt.");
+            note(ui, Kind::Warn, "Kom je niet opdagen in een zone met check-in, dan zet Blokmap je op **afwezig**. Zet dit alleen aan voor blokken waarop je zeker komt.");
             if !zone_names.is_empty() { text(ui, &format!("Met je zonevoorkeur: {}", zone_names.join(" → ")), f(13.0), p.muted); }
         }
         let now_free = chosen.iter().filter(|(_, s)| s.free.unwrap_or(0) > 0).count();
@@ -428,7 +444,7 @@ impl App {
             } else {
                 watched_list(ui, &st.slots);
             }
-            if cfg.auto_book && st.running { note(ui, Kind::Warn, "De app reserveert zodra er plaats is. Kom je niet opdagen, dan krijg je een **strike**."); }
+            if cfg.auto_book && st.running { note(ui, Kind::Warn, "De app reserveert zodra er plaats is. Kom je niet opdagen in een zone met check-in, dan zet Blokmap je op **afwezig**."); }
             else if st.running { text(ui, "Je krijgt een Windows-melding. Reserveren doe je daarna zelf op blokmap.com.", f(12.5), p.muted); }
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

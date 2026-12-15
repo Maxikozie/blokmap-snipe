@@ -1,6 +1,8 @@
 // Maakt een schermafdruk van één scherm van de app, tegen de nagebootste Blokmap (mock).
 // Gebruik: node test/shot.cjs <uit.png> [--login] [--ui vlag,vlag] [--theme dark|light] [--ms 4000]
 //          [--lead sec] [--days n] [--scen naam] [--go wait|check] [--size 1080x800] [--keep]
+//          [--seed "buddy=1&day=tomorrow"]   (zet eerst reservaties klaar in de mock: /seedmine?...)
+// Schakelaars en naam van de mock gaan via de omgeving: MOCK_FLAGS=resfail, MOCK_NAME="Voornaam Achternaam".
 'use strict';
 const { spawn } = require('node:child_process');
 const path = require('node:path');
@@ -26,6 +28,10 @@ if (opt('theme')) env.BLOKMAP_THEME = opt('theme');
 if (opt('size')) env.BLOKMAP_SIZE = opt('size');
 (async () => {
   await sleep(500);
+  if (opt('seed') !== undefined) { // reservaties voor "Mijn reservaties"
+    const r = await fetch(`http://127.0.0.1:${MP}/seedmine?${opt('seed')}`);
+    if (!r.ok) console.log('seedmine:', r.status, await r.text());
+  }
   const app = spawn(EXE, [], { env, stdio: 'ignore' });
   const done = new Promise((r) => app.on('exit', r));
   const call = makeCall(data);

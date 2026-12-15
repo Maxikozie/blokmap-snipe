@@ -106,6 +106,8 @@ impl Files {
     pub fn watch() -> PathBuf { data_dir().join("vrije-plaatsen.json") }
     /// Kleine voorkeuren van het venster (bv. licht of donker).
     pub fn settings() -> PathBuf { data_dir().join("instellingen.json") }
+    /// Instellingen en geheugen van de Incheckwacht.
+    pub fn guard() -> PathBuf { data_dir().join("incheckwacht.json") }
 }
 
 /// Eén voorkeur uit `instellingen.json` (None = niet ingesteld).
