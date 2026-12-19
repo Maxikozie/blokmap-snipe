@@ -1,7 +1,9 @@
 # The Blokmap API, as a student-side client sees it
 
-Unofficial and reverse-engineered; last verified 2026-12-14. See [README.md](README.md) for what that means and for the meaning of the labels in italics:
-*used by the app in production*, *seen in the site bundle*, *stated in the Blokmap docs*, *probed without login* and *inferred*.
+Unofficial and reverse-engineered; last verified 2026-12-19. See [README.md](README.md) for what that means and for the meaning of the labels in italics:
+*used by the app in production*, *seen in the site bundle*, *stated in the Blokmap docs*, *stated in the API description*, *probed without login*, *observed with a login* and *inferred*.
+
+Blokmap publishes a machine-readable description of this API at `https://blokmap.com/api/openapi.json` (a readable version is at `https://blokmap.com/api/scalar`). Look there first for a route or a field; [the last section](#1-read-the-api-description) says how far to trust it.
 
 This page covers only what a student's own client does or could reasonably do: read public availability, manage your own session, and read, make, cancel and retry your own reservations. Staff and institution features are left out on purpose. All ids, names, dates and tokens in the examples are made up.
 
@@ -17,7 +19,7 @@ The code that implements this is `app/src/api.rs`. The tests run against `app/te
 
 The app can point both at the mock with the environment variables `BLOKMAP_API` and `BLOKMAP_AUTH`.
 
-Every request the app sends carries `Accept: application/json`, `Content-Type: application/json`, `Origin: https://blokmap.com` and `Referer: https://blokmap.com/`. Authenticated requests add a `Cookie` header and nothing else: there is no `Authorization` header *(used by the app in production; the site's client also authenticates with cookies only, seen in the site bundle)*.
+Every request the app sends carries `Accept: application/json`, `Content-Type: application/json`, `Origin: https://blokmap.com` and `Referer: https://blokmap.com/`. Authenticated requests add a `Cookie` header and nothing else: there is no `Authorization` header *(used by the app in production; the site's client also authenticates with cookies only, seen in the site bundle)*. The main API looks only at the `blokmap_access_token` cookie *(stated in the API description; observed with a login on 2026-12-19: reads succeed with that cookie alone)*.
 
 Query arrays are written with brackets, for example `openingTimeStatsIncludes[]=stats` *(used by the app in production)*.
 
@@ -31,7 +33,7 @@ The `Date` header of any response gives the server's clock. The app measures its
 
 ### Cookies
 
-A login leaves three cookies that the app keeps: `blokmap_access_token`, `blokmap_refresh_token` and `connect.sid` *(used by the app in production)*. The two tokens are JWTs; the app reads their `exp` claim to know when they run out instead of assuming a lifetime *(used by the app in production)*. The access token is short-lived (minutes) and the refresh token lasts much longer *(used by the app in production)*; the exact lifetimes are not documented.
+A login leaves three cookies that the app keeps: `blokmap_access_token`, `blokmap_refresh_token` and `connect.sid` *(used by the app in production)*. The two tokens are JWTs; the app reads their `exp` claim to know when they run out instead of assuming a lifetime *(used by the app in production)*. The access token is short-lived (minutes) and the refresh token lasts much longer *(used by the app in production)*. On 2026-12-19 the access token lived 10 minutes and the refresh token 7 days, counted from the last refresh *(observed with a login, from the `iat` and `exp` claims)*. So a login that is not used for a week is gone, and the app's check before planning ("Je login blijft geldig tot …") matters for a booking more than a week ahead. Blokmap can change these lifetimes; keep reading `exp`.
 
 The app logs in by showing the real Blokmap login inside a WebView2 window and taking the cookies once the user is in; it never sees a password *(used by the app in production)*. The site's single sign-on starts at `https://auth.blokmap.com/api/sso/{provider}` *(seen in the site bundle)*. The app stores the cookies encrypted with Windows DPAPI in its data folder. Never log or print a cookie or token value.
 
@@ -59,7 +61,7 @@ A refresh only happens when needed: before an opening moment the app refreshes o
 GET /api/auth/me            (cookie)
 ```
 
-Returns the profile. The app reads `id`, `username`, `firstName` and `lastName` *(used by the app in production)*. The profile also carries the user's buddy code as `friendCode`, and institutions when asked for with `profileIncludes[]=institutions` *(seen in the site bundle)*.
+Returns the profile. The app reads `id`, `username`, `firstName` and `lastName` *(used by the app in production)*. The profile also carries the user's buddy code as `friendCode`, and institutions when asked for with `profileIncludes[]=institutions` *(seen in the site bundle)*. The other fields are `isAdmin`, `isFinalised`, `finalisation`, `avatar`, `state` (`Active` or `Disabled`), `profileType`, `createdAt`, `updatedAt`, `lastLoginAt` and `isImpersonated` *(stated in the API description; observed with a login on 2026-12-19)*.
 
 ```json
 { "id": "00000000-0000-4000-8000-00000000aaaa", "username": "student.example",
@@ -73,11 +75,11 @@ Returns the profile. The app reads `id`, `username`, `firstName` and `lastName` 
 | `GET /api/locations/search?language=nl&page=1&perPage=64&isReservable=true` | none | *used by the app in production*; the list is in `data` |
 | `GET /api/locations/{loc}` | none | *used by the app in production* |
 | `GET /api/locations/{loc}/ground-plans` and `.../ground-plans/{plan}/svg` | none | *used by the app in production* (floor plans) |
-| `GET /api/locations/{loc}/windows` | unknown | *seen in the site bundle* |
+| `GET /api/locations/{loc}/windows` | none | *seen in the site bundle*; *probed without login* on 2026-12-19 |
 
-From a location the app reads `id`, `name`, `city` and `waitingRoomPeriod` (the length of the waiting room before each opening moment) *(used by the app in production)*. The location also has `reservationWindowLength` (how many extra weeks ahead students can book) *(seen in the site bundle)*.
+From a location the app reads `id`, `name`, `city` and `waitingRoomPeriod` (the length of the waiting room before each opening moment) *(used by the app in production)*. The location also has `reservationWindowLength` (how many extra weeks ahead students can book) *(seen in the site bundle)* and `timezone`, for example `Europe/Brussels` *(probed without login)*. The app assumes Brussels time everywhere.
 
-`/windows` lists the moments at which new opening times are released, as `[{ "id", "locationId", "weekday" (0-6), "startTime" }]` *(seen in the site bundle)*. The site uses it to show "Nieuwe reservaties vanaf …" and the time of the lottery. Whether it answers without a login has not been checked. The app instead takes the opening moment from each opening time's `reservableFrom`.
+`/windows` lists the moments at which new opening times are released, as `[{ "id", "locationId", "weekday" (0-6), "startTime", "createdAt", "updatedAt", ... }]` *(seen in the site bundle; probed without login)*. `weekday` 0 is Monday *(probed without login: a location with moments on Wednesday and Sunday answered 2 and 6)*. The site uses it to show "Nieuwe reservaties vanaf …" and the time of the lottery. The app instead takes the opening moment from each opening time's `reservableFrom`, which is the release moment minus the waiting room: with a moment at 09:00 and a waiting room of 15 minutes, `reservableFrom` is 08:45 *(probed without login)*.
 
 ## Opening times and free seats
 
@@ -102,7 +104,8 @@ No login needed; read-only *(used by the app in production)*. Without `openingTi
 
 - `reservableFrom` is the moment booking opens for this block *(used by the app in production)*. It can be null *(seen in the site bundle)*; that this means "bookable now" is *inferred*.
 - `stats` is per opening time and covers the whole location, not one zone *(inferred: an opening time belongs to all zones together, stated in the Blokmap docs)*. **Free = `sharedSeatCount - sharedOccupancy`**, never below zero; the app treats a missing `stats` object as "unknown", not as zero *(used by the app in production)*.
-- The site calls a block full when occupancy is at least the seat count. For a student whose profile belongs to the institution that owns the location, the site adds `exclusiveSeatCount` and `exclusiveOccupancy` to both sides *(seen in the site bundle)*. The app only counts shared seats, so for such students it can call a block full while the site still shows room.
+- The site calls a block full when occupancy is at least the seat count. For a student whose profile belongs to the institution that owns the location, the site adds `exclusiveSeatCount` and `exclusiveOccupancy` to both sides *(seen in the site bundle)*. The API description says the same: members of the location's institution sum both pools, everyone else sees only the shared pool, and `sharedOccupancy` includes institution members who overflowed into shared seats *(stated in the API description)*. The app only counts shared seats, so for such students it can call a block full while the site still shows room.
+- Besides `inWeekOf` the route takes `day`, `startDate`, `endDate`, `time`, `sequenceId` and `zoneId` *(stated in the API description)*. The app only uses `inWeekOf`.
 - `nonReservableSeatCount` is the number of seats you can walk into without a reservation *(seen in the site bundle; stated in the Blokmap docs)*.
 - An opening time can also have a `sequenceId` *(seen in the site bundle)*; that it links opening times a manager created together is *inferred*.
 
@@ -139,8 +142,10 @@ No login needed *(used by the app in production)*. A zone is a part of the locat
 | `isReservationScannable` | The zone uses QR check-in. Only in such zones does a reservation turn `Absent` by itself. | *seen in the site bundle*; *stated in the Blokmap docs*; the app reads it from v2.6 |
 | `reservationScanPeriodStart` | How long before the anchor check-in opens, `[seconds, 0]`, default 1800 | *seen in the site bundle*; the app reads it from v2.6 |
 | `reservationScanPeriodEnd` | How long after the anchor check-in closes, `[seconds, 0]`, default 1800 | *used by the app in production* |
+| `description`, `image`, `createdAt`, `updatedAt` | Extra fields the app does not read | *probed without login* on 2026-12-19 |
+| `isQrCodeRotating` | Optional. Whether the zone's check-in code changes over time. The site's schema has it; the server did not send it yet on 2026-12-19. | *seen in the site bundle* |
 
-Locations can set the check-in period between 2 hours before and 6 hours after the start *(stated in the Blokmap docs)*. How these fields turn into a check-in window is explained in [reservations-and-check-in.md](reservations-and-check-in.md#5-the-check-in-window).
+Locations can set the check-in period between 2 hours before and 6 hours after the start *(stated in the Blokmap docs)*. The defaults are not universal: one busy location opens check-in only 5 minutes before the start (`reservationScanPeriodStart` `[300, 0]`) *(probed without login on 2026-12-19)*. Always read the zone. How these fields turn into a check-in window is explained in [reservations-and-check-in.md](reservations-and-check-in.md#5-the-check-in-window).
 
 ## Your reservations
 
@@ -150,7 +155,14 @@ Locations can set the check-in period between 2 hours before and 6 hours after t
 GET /api/profiles/{me}/reservations?inWeekOf=2027-01-11      (cookie)
 ```
 
-The answer is a plain JSON array, not paginated *(used by the app in production)*. `{me}` is your profile id from `/auth/me`. The app sends a date in the wanted week. When the booking engine misses a day it expects in the answer, it asks once more without a filter and picks that day out, because the exact week rule has not been confirmed *(used by the app in production; the reason is inferred)*. For *Mijn reservaties* and the Incheckwacht (v2.6) the app reads two weeks, `inWeekOf=<today>` and `inWeekOf=<Monday of next week>`, and merges them by id. The site also accepts `day`, `state`, `locationId`, `zoneId`, `query`, `page` and `perPage` *(seen in the site bundle)*.
+The answer is a plain JSON array, not paginated *(used by the app in production)*. `{me}` is your profile id from `/auth/me`. The app sends a date in the wanted week. When the booking engine misses a day it expects in the answer, it asks once more without a filter and picks that day out, because the exact week rule has not been confirmed *(used by the app in production; the reason is inferred)*. For *Mijn reservaties* and the Incheckwacht (v2.6) the app reads two weeks, `inWeekOf=<today>` and `inWeekOf=<Monday of next week>`, and merges them by id. The site's filter schema also has `day`, `state`, `locationId`, `zoneId`, `query`, `page` and `perPage` *(seen in the site bundle)*; for this route the API description lists only `day`, `inWeekOf`, `locationId` and `reservationIncludes[]` *(stated in the API description)*.
+
+What the list really returns *(observed with a login on 2026-12-19)*:
+
+- Without a filter: every reservation the profile ever had, past ones included, in one array. `inWeekOf` and `day` narrow it down as expected.
+- Each row already carries `openingTime`, `location`, `zone` and `group` without asking for them. Asking for `reservationIncludes[]=profile` and `reservationIncludes[]=updatedBy` adds `createdBy` and `updatedBy`.
+- `updatedAt` is the moment of the last state change: the check-in scan for a `Present` row, the lapse of the check-in window for an `Absent` one.
+- No rate-limit headers and no refusals at a handful of requests in a row.
 
 A reservation row covers one opening time:
 
@@ -167,17 +179,19 @@ A reservation row covers one opening time:
   "createdAt": "2027-01-11T08:00:02.000Z",
   "updatedAt": null,
   "group": [
-    { "profileId": "00000000-0000-4000-8000-00000000aaaa", "name": "Student Example", "isRequester": true,  "state": "Created" },
-    { "profileId": "00000000-0000-4000-8000-00000000bbbb", "name": "Buddy Example",   "isRequester": false, "state": "Created" }
+    { "profileId": "00000000-0000-4000-8000-00000000bbbb", "name": "Buddy Example",   "isRequester": false, "state": "Created" },
+    { "profileId": "00000000-0000-4000-8000-00000000cccc", "name": "Other Example",   "isRequester": false, "state": null }
   ],
   "zone": { "id": 11, "name": { "nl": "Leeszaal 1" } }
 }
 ```
 
+`group` lists **the others** the reservation was requested together with, never yourself *(stated in the API description; observed with a login on 2026-12-19)*. When you made the request, no member has `isRequester: true`; when a buddy made it, that buddy is in the list with `isRequester: true`. A member's `state` is that person's state for the same opening time, and `null` when they have no reservation for it. The app drops its own profile id from the list anyway, so it works either way; `app/test/mock.cjs` still puts the user in the group.
+
 | Field | Notes | Known from |
 |---|---|---|
 | `id` | UUID string | *used by the app in production* |
-| `state` | One of `Pending`, `Queued`, `Created`, `Rejected`, `Absent`, `Present` | *used by the app in production*; complete list *seen in the site bundle* |
+| `state` | One of `Pending`, `Queued`, `Created`, `Rejected`, `Absent`, `Present`. The API description lists a seventh, `Cancelled`, that the site does not know; see [reservations-and-check-in.md](reservations-and-check-in.md#3-states). | *used by the app in production*; six states *seen in the site bundle*; seven *stated in the API description* |
 | `day`, `openingTimeId` | Which block | *used by the app in production* |
 | `zone.name` | Name of the zone you got | *used by the app in production* |
 | `seatNumber` | Number, null or missing | *used by the app in production* |
@@ -208,7 +222,7 @@ POST /api/locations/{loc}/reservations/{me}      (cookie)
 - `friendIds`: profile ids of accepted buddies who get the same blocks. The site allows up to 5 *(seen in the site bundle; stated in the Blokmap docs)*. Send `[]` for none.
 - `zonePreferences`: zone ids in order of preference, `[]` for "any zone". The site sends at most 6 and keeps the list per location in the browser *(seen in the site bundle)*; the Blokmap docs say "up to 5". The app sends at most 6, only zones usable on that day, and if Blokmap refuses the preference it asks again without one *(used by the app in production)*.
 
-The answer is an array of reservation rows, usually still `Pending` or, during the waiting room, `Queued`. The final state arrives later. The site learns of it over the WebSocket and otherwise polls the list every 10 seconds; the app polls the list *(the site's behaviour seen in the site bundle; the app's used by the app in production)*.
+The answer is 201 with an array of reservation rows *(stated in the API description)*, usually still `Pending` or, during the waiting room, `Queued`. The final state arrives later. The site learns of it over the WebSocket and otherwise polls the list every 10 seconds; the app polls the list *(the site's behaviour seen in the site bundle; the app's used by the app in production)*.
 
 ### Cancelling
 
@@ -221,8 +235,9 @@ Content-Type: application/json
 
 - The body is a bare JSON array of reservation id strings, not an object *(seen in the site bundle)*.
 - There is no per-reservation route: `DELETE /api/reservations/{id}` answers 405 *(probed without login)*. Without cookies, `DELETE /api/reservations` answers 401 with `blokmapCode` `MissingAccessToken` *(probed without login)*.
-- The site lets you delete a reservation in any state as long as its block has not ended, including after it started, after a missed check-in and while checked in. Ended reservations cannot be deleted in the site *(seen in the site bundle; stated in the Blokmap docs)*. Whether the server rejects ended ones as well is not known.
-- The site ignores the response body. Whether the server answers 204 or 200 with a body is not known, so treat any 2xx as success and confirm by reading the list again. The app does this from v2.6 on, and never follows a redirect on a `DELETE` (a 3xx counts as a failure).
+- The site lets you delete a reservation in any state as long as its block has not ended, including after it started, after a missed check-in and while checked in. Ended reservations cannot be deleted in the site *(seen in the site bundle; stated in the Blokmap docs)*. The server has the same rule: reservations that have ended can only be deleted by managers of their location *(stated in the API description)*.
+- One call deletes reservations of one profile, in any zone, by the profile itself or an admin *(stated in the API description)*.
+- The answer is 204 *(stated in the API description)*, and the site ignores the response body. Nobody has watched a real answer yet, so treat any 2xx as success and confirm by reading the list again. The app does this from v2.6 on, and never follows a redirect on a `DELETE` (a 3xx counts as a failure).
 - A deleted reservation disappears; there is no `Cancelled` state *(seen in the site bundle)*.
 - Send only ids from your own list. Each buddy has rows of their own, and they are not yours to delete.
 
@@ -236,7 +251,7 @@ POST /api/reservations/requeue      (cookie)
 ["00000000-0000-4000-8000-000000000003"]
 ```
 
-Asks Blokmap to process existing reservations again. Same body format as cancel; the site ignores the response and reads the list again *(seen in the site bundle)*. The app calls it once after the lottery for its own `Rejected` rows *(used by the app in production)*. The site offers it:
+Asks Blokmap to process existing reservations again. Same body format as cancel; the site ignores the response and reads the list again *(seen in the site bundle)*. In Blokmap's words: it puts reservations of one profile at one location back in the queue, so they are placed again as one request, to try rejected or missed ones again or to find one seat for a block that switches seats; the answer is 204 *(stated in the API description)*. The app calls it once after the lottery for its own `Rejected` rows *(used by the app in production)*. The site offers it:
 
 - as "Opnieuw proberen" when every reservation of a block is `Rejected`, the block has not ended and the seat counts do not show it full;
 - as "Zoek één stoel" for a series that was split over two seats, to look for one seat for the whole series;
@@ -263,9 +278,11 @@ These exist in the site bundle; the app does not use them.
 | Request | What it does |
 |---|---|
 | `GET` / `PATCH /api/profiles/{me}/notification-preferences` | Blokmap's own reminder e-mail: `{"reservationReminderEnabled": true, "reservationReminderMinutesBefore": 60}`, minutes between 30 and 360. It applies to reservations made after the change. |
-| `GET /api/profiles/{me}/stats` | `{totalReservations, upcomingReservations, completedReservations, totalReservationHours}`. No absence count. |
-| `GET /api/profiles/{me}/locations/recent` | Recently used locations. |
-| `wss://blokmap.com/api/ws` | The site subscribes to a `Reservations` channel for its own profile and refetches the list when an event says reservations were processed. Whether cookies authenticate the socket and what the messages contain beyond that has not been checked. |
+| `GET /api/profiles/{me}/stats` | `{totalReservations, upcomingReservations, completedReservations, totalReservationHours}`. No absence count *(observed with a login on 2026-12-19: exactly these four numbers; missed blocks count as completed)*. |
+| `GET /api/profiles/{me}/locations/recent` | Recently used locations, as full location objects. |
+| `wss://blokmap.com/api/ws` | The site subscribes to a `Reservations` channel for its own profile (`{"name": "Reservations", "meta": {"profileId": …}}`) and refetches the list on a `ReservationsProcessed` or `ReservationError` event; while the socket is down it polls every 10 seconds. The code also names the channels `Occupancy`, `Blokmap` and `QRCodeScans`; only the last one is used, by a staff page. The socket is not in the API description. Whether cookies authenticate it and what the messages contain beyond that has not been checked. |
+
+Penalties exist in the API description as a record `{id, profile, penaltyType, createdAt}` with one type, `MissedReservation`, and one paginated listing for an institution's managers *(stated in the API description, version 0.4.1)*. There is no route for a student to read their own: a guess at `GET /api/profiles/{me}/penalties` answered 404 *(observed with a login on 2026-12-19)*, and the site has no screen or request for penalties *(seen in the site bundle)*. What this means for students is in [reservations-and-check-in.md](reservations-and-check-in.md#7-penalties-and-blacklists).
 
 ## Errors
 
@@ -308,9 +325,23 @@ Blokmap is a student initiative, and every request this app sends competes with 
 
 ## Checking that this is still true
 
-Everything here can be re-checked without logging in and without changing anything. Do it after Blokmap ships a visible change, or when the app starts failing in a way the mock does not.
+Almost everything here can be re-checked without logging in, and all of it without changing anything. Do it after Blokmap ships a visible change, or when the app starts failing in a way the mock does not. The `Last-Modified` header of `https://blokmap.com/` tells when the site was last deployed, and `info.version` in the API description tells the server's version.
 
-### 1. Read the site bundle
+### 1. Read the API description
+
+`GET https://blokmap.com/api/openapi.json` needs no login and answers with an OpenAPI 3.1 document: every route, its parameters, the request body and the answer, with all schemas (168 operations and version 0.4.1 on 2026-12-19). `https://blokmap.com/api/scalar` shows the same in a browser. Start here when you need a route, a field name, a status code or the list of values of an enum.
+
+It is generated from the server's code, which makes it the best source for shapes, but trust it only so far:
+
+- **It can run ahead of or behind the site.** It lists a reservation state `Cancelled` that the site does not know, and it lacks the zone field `isQrCodeRotating` that the site already reads.
+- **Its login marks are not exact.** It says `GET /locations/{loc}/zones` and `GET /locations/{loc}/opening-times` need the access-token cookie; both answer without one *(probed without login)*.
+- **It has mistakes.** The listing of an institution's penalties is filed under `POST /institutions/{id}`, which cannot be right.
+- **It says little about rules.** Most routes have no description. What a missed check-in does or when a seat is freed is in the user documentation and the site bundle, not here. Durations are typed as plain strings while the server sends `[seconds, 0]`.
+- **It leaves things out**: the WebSocket, and the error codes (`blokmapCode`), which are only in the site bundle.
+
+The staff and admin routes in it are none of this project's business; read only what a student's own client needs.
+
+### 2. Read the site bundle
 
 The site is a Vite single-page app. Its JavaScript is public and split into chunks whose names carry a content hash, so the names change with every deploy. Search by content, never by file name.
 
@@ -338,14 +369,22 @@ grep -l '"/reservations/requeue"' *.js
 
 The schemas are written with a validation library in minified form, so field names are readable but types take some care. Describe what you find in your own words when you update these pages; do not paste bundle code into the repo.
 
-Blokmap's user documentation is a second source for behaviour (check-in, cancelling, buddies, waiting room). Its pages for students and for location managers describe the rules in plain Dutch.
+Blokmap's user documentation at `https://docs.blokmap.com` is the source for behaviour (check-in, cancelling, buddies, waiting room). Its pages for students and for location managers describe the rules in plain Dutch. Every page carries a `Last-Modified` header, and its source is public at `github.com/Blokmap/docs`, so the commit list shows what changed and when.
 
-### 2. Harmless requests without a login
+### 3. Harmless requests without a login
 
 Send these from a plain command line (`curl`), never from a browser that is logged in to Blokmap, so no cookie goes along.
 
 - **Public reads** should answer 200 with JSON: `GET /api/locations/{loc}`, `GET /api/locations/{loc}/zones`, `GET /api/locations/{loc}/opening-times?inWeekOf=<date>&openingTimeStatsIncludes[]=stats`. A change in their fields shows up here first.
 - **Does a route exist?** A route that needs a login answers **401** with `blokmapCode` `MissingAccessToken` to a request without cookies, as `DELETE /api/reservations` does *(probed without login)*. If you probe a write route this way, send no cookie and an empty array `[]` as the body, so the request carries nothing that could act on anyone's data. A path that exists with another method answers **405**, as `DELETE /api/reservations/{id}` does *(probed without login)*. A path that does not exist at all should answer **404** *(inferred)*.
-- The same kind of request settles an open question: one unauthenticated `GET /api/locations/{loc}/windows` shows whether that route is public (200) or not (401).
+- The same kind of request settled an open question on 2026-12-19: an unauthenticated `GET /api/locations/{loc}/windows` answers 200, so the release moments are public.
 
 These requests prove that a route exists and how it refuses strangers. They say nothing about what it does for a logged-in user; that is what the bundle and the open questions in [reservations-and-check-in.md](reservations-and-check-in.md#open-questions) are for. Keep it to a handful of requests, and never test a write route with a real login.
+
+### 4. Read-only requests with the owner's login
+
+Some facts only show on real data: what the list of your own reservations returns, when a row turned `Absent`, how long the tokens live. Only the account owner decides to look, and only like this:
+
+- The owner opens the released app first, so the app itself refreshes the session in place. Nothing else may refresh: the refresh token is single-use (see [Refreshing](#refreshing)).
+- Read the cookie in memory, send only `blokmap_access_token`, and only `GET` requests on the owner's own profile (`/auth/me`, `/profiles/{me}/…`). Stop at the first 401 instead of refreshing. The access token lasts about 10 minutes, which is enough.
+- No copy of the cookie on disk, no token or cookie value on screen or in a log, reservation ids shortened, other people's names left out. Never a `POST`, `PATCH` or `DELETE`, and never anything near check-in.

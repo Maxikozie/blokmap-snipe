@@ -2,9 +2,18 @@
 
 Background for contributors: how Blokmap works from a student's point of view, how this app talks to it, and how the app is built. The app's own README is one folder up; this folder is for people who want to change the code. How to build, test and send a change is in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
-**This is unofficial.** Blokmap is a third-party service. Nobody at Blokmap wrote or reviewed these pages. Everything here was worked out from the public website (its JavaScript bundle), Blokmap's public user documentation, a few harmless requests without a login, and what the released app does every day. Blokmap can change any of it without notice, and the app has no contract with them. When the live site and these pages disagree, the live site is right and these pages need fixing.
+**This is unofficial.** Blokmap is a third-party service. Nobody at Blokmap wrote or reviewed these pages. Everything here was worked out from the public website (its JavaScript bundle), Blokmap's public API description, Blokmap's public user documentation, a few harmless requests without a login, read-only requests on the account owner's own data, and what the released app does every day. Blokmap can change any of it without notice, and the app has no contract with them. When the live site and these pages disagree, the live site is right and these pages need fixing.
 
-**Last verified: 2026-12-14.**
+**Last verified: 2026-12-19** (site deploy of 2026-12-18, API description version 0.4.1, user documentation of 2026-12-08).
+
+## Blokmap's own public sources
+
+| Source | Where | What it gives |
+|---|---|---|
+| API description (OpenAPI 3.1) | `https://blokmap.com/api/openapi.json`, readable in a browser at `https://blokmap.com/api/scalar` | Every route with its parameters, request body and answer, generated from the server's code. The quickest way to check a route or a field. Its limits are listed in [blokmap-api.md](blokmap-api.md#1-read-the-api-description). |
+| User documentation | `https://docs.blokmap.com` (source: `github.com/Blokmap/docs`) | The rules in plain Dutch, for students and for location managers. |
+| Site bundle | `https://blokmap.com/` and its `/assets/*.js` | What the website really sends and how it reads the answers. |
+| Shared server libraries | `github.com/Blokmap/adapters` | Building blocks of Blokmap's server (sign-in tokens, error types, telemetry). The server itself is not public. |
 
 ## Pages
 
@@ -23,7 +32,9 @@ The API and reservation pages say for every statement how it is known:
 - **used by the app in production**: the released app sends or reads this against the live server, and it works.
 - **seen in the site bundle**: the blokmap.com front end contains the call, the field or the rule. That shows what the site does, not what the server enforces.
 - **stated in the Blokmap docs**: Blokmap's own public user documentation says so.
+- **stated in the API description**: Blokmap's public OpenAPI document says so. It describes the server, but it is generated and not always exact.
 - **probed without login**: a harmless request without any cookie gave this answer.
+- **observed with a login**: a read-only request (`GET`) on the account owner's own data gave this answer. Dates are given; names and ids are left out.
 - **inferred**: a conclusion from the above that nobody has confirmed. Treat it as a guess.
 
 Unknowns are listed as open questions, not filled in.
